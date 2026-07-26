@@ -294,6 +294,8 @@ Use when you need to look up file locations or symbols cached in `_codebase/` wi
 
 #### 6. Workflow
 
+> Visual diagram: [Full workflow diagram](docs/workflow.md) (labels in Korean)
+
 1. **Initialize** the project with `spec_init`
    - Creates an `ai-spec/projects/{project-name}/` folder with `requirement.md` template and optional `docs/` folder
    - Creates or updates the shared codebase wiki at `ai-spec/_codebase/` (full analysis on first run; incremental update on subsequent runs based on git changes)
@@ -367,6 +369,7 @@ ai-spec
 #### 8. Notes
 
 - `ai-spec/_codebase/` serves as the persistent codebase knowledge base. Once populated by `spec_init`, subsequent features and tasks reference it instead of re-scanning the workspace — significantly reducing token usage as the project grows.
+- `_codebase/` is shared across all features. If multiple developers work on the same module at the same time, git merge conflicts can happen — include `_codebase/` changes in the same PR as the code change so they get reviewed and merged normally.
 - When context grows too long, AI accuracy can degrade. It is recommended to start a new session for each TODO item. Pass the task number directly (e.g. `spec_work T-02`) to jump straight to that item.
 - The `_codebase/` incremental sync uses git (`git log <last-hash>..HEAD`) to re-analyze only changed files. In a non-git project (or one with no commits) the git comparison is skipped — `spec_init` falls back to judging affected modules directly or re-analyzing fully, and `last-synced.md` records the git hash as `N/A`.
 - **Token efficiency**: start a new session per TODO item (long context degrades accuracy and inflates cost), call `spec_search` with a `query` rather than dumping the whole wiki, and keep `_codebase/` entries concise and table-centric so search and discovery stay cheap as the project grows.

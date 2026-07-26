@@ -243,6 +243,11 @@ plan.md 와 `ai-spec/_codebase/modules/<domain>.md` 를 참조하여 구현을 �
 - [ ] <승인 기준 항목>: 어느 파일의 어느 부분에서 어떻게 구현되었는지
 - [ ] <승인 기준 항목>: ...
 
+### 엣지케이스 확인
+(requirement.md 의 엣지케이스 항목을 읽어 아래와 같이 채운다 — 승인 기준과 별도로, 각 엣지케이스가 실제로 처리됐는지 확인한다)
+- [ ] <엣지케이스 항목>: 어떻게 처리했는지
+- [ ] <엣지케이스 항목>: ...
+
 ### 검수 방법
 (실행 방법, 확인할 화면/동작 등)
 ```
@@ -251,11 +256,12 @@ plan.md 와 `ai-spec/_codebase/modules/<domain>.md` 를 참조하여 구현을 �
 
 **_codebase/ 업데이트 (필수)**
 1. 위 "변경 파일 목록" 기준으로 `ai-spec/_codebase/index.md` 모듈 맵을 참조하여 영향받은 모듈을 파악한다.
-2. 해당 `ai-spec/_codebase/modules/<domain>.md` 에 변경된 심볼·API·패턴을 반영한다.
-3. 모듈 간 의존 관계가 변경된 경우 `index.md` 의 "모듈 의존 관계" 표(SSOT)만 갱신한다. (`modules/<domain>.md` 에는 module→module 엣지를 적지 않는다)
-4. 신규 파일·디렉토리가 생긴 경우 `index.md` 모듈 맵과 디렉토리 구조도 갱신한다.
-5. 구현 중 코드에서 직접 확인된 암묵적 제약·주의사항이 있으면 `ai-spec/_codebase/gotchas.md` 에 추가한다. (rules의 `gotchas.md 포맷` 섹션 작성 기준 참조)
-6. `ai-spec/_codebase/last-synced.md` 를 갱신한다. (일시, `git rev-parse HEAD`, 트리거: `spec-work T-NN`, 업데이트 모듈 목록)
+2. 해당 `ai-spec/_codebase/modules/<domain>.md` 에 변경된 심볼·API·패턴을 반영한다. **파일 전체를 재생성하지 않고 관련 행·섹션만 수정한다** (다른 feature의 동시 변경이 조용히 사라지는 것을 방지 — rules의 `동시 수정 안전성` 참조).
+3. 신규·변경된 심볼은 "핵심 API" 표의 "변경 이유" 컬럼에 plan.md 의 설계 목표를 한 줄로 요약해 `spec-work <feature>/T-NN` 트리거와 함께 기재한다. (`<feature>` 는 현재 작업 중인 feature 폴더명) feature 폴더는 나중에 `spec_archive` 로 옮겨지므로, plan.md 경로를 링크하지 말고 요약을 위키에 직접 복사해 둔다. **같은 심볼에 이미 항목이 있으면 지우지 말고 최신 항목을 위에 추가한다** (최대 3개, 초과 시 가장 오래된 항목 제거).
+4. 모듈 간 의존 관계가 변경된 경우 `index.md` 의 "모듈 의존 관계" 표(SSOT)만 갱신한다. (`modules/<domain>.md` 에는 module→module 엣지를 적지 않는다)
+5. 신규 파일·디렉토리가 생긴 경우 `index.md` 모듈 맵과 디렉토리 구조도 갱신한다.
+6. 구현 중 코드에서 직접 확인된 암묵적 제약·주의사항이 있으면 `ai-spec/_codebase/gotchas.md` 에 추가한다. (rules의 `gotchas.md 포맷` 섹션 작성 기준 참조)
+7. `ai-spec/_codebase/last-synced.md` 를 갱신한다. (일시, `git rev-parse HEAD`, 트리거: `spec-work <feature>/T-NN`, 업데이트 모듈 목록)
 
 ---
 

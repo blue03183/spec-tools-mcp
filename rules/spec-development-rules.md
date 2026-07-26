@@ -120,6 +120,8 @@ todo.md
 - 상태: [ ] TODO
 ```
 
+> 위는 도구가 파싱하는 **최소 요건**이다. 작성 시 실제로 채우는 전체 필드(작업내용 등)는 `Step 4 — todo` 의 `todo 항목 형식` 이 유일한 정의다 — 다른 문서에서 이 템플릿을 다시 정의하지 않고 항상 이 섹션을 참조한다.
+
 ## plan.md 승인 계약
 
 - 파일 어딘가에 `Approval Status` 텍스트를 포함하는 라인이 있어야 한다.
@@ -145,7 +147,13 @@ todo.md
 
 > **토큰 효율.** 위키가 비대해지면 탐색·검색 비용이 커지므로, 각 파일은 표 중심으로 간결하게 유지한다. 산문 설명보다 "심볼·파일·한 줄 설명" 표를 우선하고, 본문 코드 복사는 지양한다.
 
+> **동시 수정 안전성 — 전체 재작성 금지.** `_codebase/`는 모든 feature가 공유하므로 여러 개발자가 같은 모듈을 동시에 작업할 수 있다. 이때 `modules/<domain>.md` 등을 **파일 전체 재생성**으로 갱신하면, 두 사람의 변경 줄이 겹치지 않아 git 이 충돌로 인식하지 못하고 한쪽이 조용히 사라질 수 있다. 항상 변경이 필요한 **행·섹션만 부분 수정**한다 — 그래야 실제로 충돌이 나도 git 이 이를 잡아내어 사람이 병합을 검토하게 된다.
+
 > **의존 관계 SSOT.** 모듈 간 의존 관계(module→module 엣지)의 Single Source of Truth 는 `index.md` 의 "모듈 의존 관계" 표 한 곳이다. `modules/<domain>.md` 에는 이 엣지를 다시 표로 적지 않는다. 같은 엣지를 두 곳에서 관리하면 한쪽만 갱신될 때 그래프가 모순되어 LLM 의 관계 파악이 오히려 나빠지기 때문이다. `modules/<domain>.md` 의 "외부 의존성" 표에는 프로젝트 외부(npm 패키지 등) 의존만 기재한다.
+
+> **트리거 표기 규칙 (feature명 포함).** `spec-work` 트리거는 todo 번호만 적으면 안 된다. `T-01`, `T-02` 는 feature마다 새로 시작하는 번호라서, 여러 feature가 쌓이면 "T-03"만으로는 어느 feature의 작업인지 특정할 수 없다. 반드시 `spec-work <feature>/T-NN` 형식으로 feature명을 함께 적는다. (예: `spec-work dashboard/T-03`) `spec-todo` 는 아직 todo 번호가 없는 워크스페이스 탐색(B-2) 단계이므로 `spec-todo <feature>` 형식(T-NN 없이 feature명만)을 쓴다. `spec-init`은 전체 코드베이스 대상이라 feature명이 필요 없다.
+>
+> **변경 이유를 위키에 직접 남긴다.** `ai-spec/projects/<feature>/` 폴더는 `spec_archive` 로 다른 경로에 옮겨지므로, 그 안의 plan.md·requirement.md 를 가리키는 경로나 링크를 `_codebase/` 에 저장해도 언젠가 끊어진다. 대신 "왜 이렇게 바뀌었는지"를 한 줄로 요약해 `_codebase/` 안에 직접 복사해 둔다 (아래 `핵심 API` 표의 "변경 이유" 컬럼 참조). 이 요약은 plan.md 의 "설계 목표"를 압축한 것이면 충분하며, 전체 내용을 옮기지 않는다.
 
 ## index.md 포맷
 
@@ -193,9 +201,13 @@ todo.md
 | `src/auth/auth.service.ts` | 인증 핵심 로직 |
 
 ## 핵심 API
-| 심볼 | 타입 | 파일 | 설명 |
-|------|------|------|------|
-| `AuthService` | class | `src/auth/auth.service.ts` | ... |
+| 심볼 | 타입 | 파일 | 설명 | 변경 이유 (트리거) |
+|------|------|------|------|--------------------|
+| `AuthService` | class | `src/auth/auth.service.ts` | ... | 최초 작성 (spec-init) |
+| `AuthService.refresh()` | method | `src/auth/auth.service.ts` | 리프레시 토큰 재발급 | 레이트리밋 추가 (spec-work rate-limit/T-01)<br>모바일 세션 만료 이슈 대응 (spec-work auth-refresh/T-02) |
+
+> "변경 이유" 컬럼은 plan.md 의 설계 목표를 한 줄로 압축한 요약 + `spec-work <feature>/T-NN` 트리거다. spec-init 으로 최초 생성된 행은 "최초 작성 (spec-init)" 으로 남긴다.
+> **덮어쓰지 않고 쌓는다.** 같은 심볼이 나중에 다른 feature에 의해 또 바뀌면, 기존 이유를 지우지 말고 **최신 항목을 위에 추가**한다 (한 줄에 `<br>` 로 구분). 최대 3개까지만 유지하고, 4번째가 추가되면 가장 오래된 항목을 제거한다 — 토큰 효율을 위해 전체 이력이 아니라 최근 맥락만 남긴다.
 
 ## 모듈 패턴
 (이 모듈 고유의 코딩 패턴, 컨벤션)
@@ -208,7 +220,7 @@ todo.md
 | `JwtService` | `@nestjs/jwt` | JWT 토큰 발급 |
 
 ## 마지막 업데이트
-YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
+YYYY-MM-DD — <트리거 (예: spec-init / spec-work <feature>/T-03)>
 ```
 
 ## last-synced.md 포맷
@@ -219,13 +231,14 @@ YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
 ## 마지막 동기화
 - 일시: YYYY-MM-DD
 - Git Hash: <hash>
-- 트리거: spec-init / spec-work T-NN
+- 트리거: spec-init / spec-work <feature>/T-NN
 - 업데이트된 모듈: <모듈명 목록>
 
 ## 이력
 | 일시 | Git Hash | 트리거 | 업데이트 모듈 |
 |------|----------|--------|--------------|
 | 2026-05-14 | abc123 | spec-init | 전체 |
+| 2026-05-20 | def456 | spec-work dashboard/T-03 | orders |
 ```
 
 ## conventions.md 포맷
@@ -248,7 +261,7 @@ YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
 | `formatDate` | `src/utils/date.ts` | 날짜 포맷 공통 함수 |
 
 ## 마지막 업데이트
-YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
+YYYY-MM-DD — <트리거 (예: spec-init / spec-work <feature>/T-03)>
 ```
 
 ## gotchas.md 포맷
@@ -275,7 +288,7 @@ YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
 - JWT 만료 검증은 미들웨어가 처리하므로 서비스 레이어에서 중복 검증하지 않는다
 
 ## 마지막 업데이트
-YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
+YYYY-MM-DD — <트리거 (예: spec-init / spec-work <feature>/T-03)>
 ```
 
 ## _codebase/ 갱신 규칙
@@ -290,14 +303,19 @@ YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
 - `_codebase/` 없음 → 전체 코드베이스 분석 후 전체 모듈 생성
 - `_codebase/` 있음 → `last-synced.md` 에서 git hash 읽기 → `git log <hash>..HEAD --name-only` 로 변경 파일 확인 → `index.md` 모듈 맵 기준으로 영향받는 모듈만 재분석
 
+### spec-todo B-2 워크스페이스 탐색 시
+- `_codebase/` 에 없는 정보를 새로 발견한 경우에만 해당 `modules/<domain>.md` 에 반영한다 (아직 코드 변경은 없으므로 "변경 이유" 컬럼에는 기재하지 않는다)
+- `last-synced.md` 갱신 (일시, git hash, 트리거는 `spec-todo <feature>` 형식, 업데이트 모듈)
+
 ### spec-work Step 8 완료 시
 - `update.md` 변경 파일 목록 기준으로 영향받는 모듈 파악
 - 해당 `modules/<domain>.md` 업데이트 (신규 심볼, 변경된 API, 패턴 반영)
+- 신규·변경된 심볼은 "핵심 API" 표의 "변경 이유" 컬럼에 plan.md 설계 목표를 한 줄 요약 + `spec-work <feature>/T-NN` 트리거로 기재한다. 기존 항목을 덮어쓰지 않고 위에 추가하며, 최대 3개까지만 유지한다 (초과 시 가장 오래된 항목 제거)
 - 모듈 간 의존 관계가 변경된 경우 `index.md` 의 "모듈 의존 관계" 표(SSOT)만 갱신한다. (`modules/<domain>.md` 에는 module→module 엣지를 적지 않는다)
 - 실행 흐름이 추가·변경된 경우 `index.md` 주요 실행 흐름 테이블 갱신
 - 구현 중 발견한 암묵적 제약·주의사항이 있으면 `gotchas.md` 에 추가
 - 신규 파일/디렉토리가 생긴 경우 `index.md` 모듈 맵도 갱신
-- `last-synced.md` 갱신 (일시, git hash, 트리거, 업데이트 모듈)
+- `last-synced.md` 갱신 (일시, git hash, `spec-work <feature>/T-NN` 형식의 트리거, 업데이트 모듈)
 
 ---
 
@@ -353,6 +371,9 @@ YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
 <!-- 이 spec 을 다루는 AI 는 작업 전 get_rules 를 호출하여 Spec Development Rules 를 먼저 숙지하세요. -->
 # <Feature명> 요구사항
 
+## 배경 및 이유
+(작성 필요)
+
 ## 기능 목표
 (작성 필요)
 
@@ -361,6 +382,12 @@ YYYY-MM-DD — <트리거 (예: spec-init / spec-work T-03)>
 
 ## 승인 기준
 - [ ] (작성 필요)
+
+## 엣지케이스
+(작성 필요)
+
+## 비목표 (Non-goals)
+(작성 필요)
 
 ## 참고 문서
 <!-- docs/ 폴더에 파일이 있는 경우 아래에 목록을 기재합니다 -->
@@ -393,9 +420,12 @@ PROJECT_SPEC_DIR/requirement.md
 
 requirement.md 내용을 바탕으로 다음을 분석합니다.
 
+- 배경 및 이유
 - 기능 목표
 - 사용자 시나리오
 - 승인 기준
+- 엣지케이스
+- 비목표 (Non-goals)
 
 requirement.md가 없으면 **구현하지 않습니다.**
 
@@ -632,6 +662,14 @@ update.md 는 두 섹션으로 구성됩니다.
 |-----------|-----------|----------------|
 | `경로/파일명.ts` | 신규/수정/삭제 | 변경한 내용 요약 |
 
+### 검수 항목
+(requirement.md 의 승인 기준 항목을 읽어 아래와 같이 채웁니다)
+- [ ] <승인 기준 항목>: 어느 파일의 어느 부분에서 어떻게 구현되었는지
+
+### 엣지케이스 확인
+(requirement.md 의 엣지케이스 항목을 읽어 아래와 같이 채웁니다 — 승인 기준과 별도로, 각 엣지케이스가 실제로 처리됐는지 확인합니다)
+- [ ] <엣지케이스 항목>: 어떻게 처리했는지
+
 ### 검수 방법
 검수자가 직접 확인할 수 있는 방법을 기술합니다. (실행 방법, 확인할 화면/동작 등)
 ```
@@ -645,6 +683,7 @@ update.md 는 두 섹션으로 구성됩니다.
 `_codebase/` 최종 업데이트 (필수) — Step 7 메모 포함 변경 전체를 반영합니다.
 
 - 변경된 파일 구조·코드 위치·스키마·의존성을 `ai-spec/_codebase/modules/<domain>.md` 에 반영합니다.
+- 신규·변경된 심볼은 **핵심 API** 표의 "변경 이유" 컬럼에 plan.md 설계 목표를 한 줄 요약 + `spec-work <feature>/T-NN` 트리거로 기재합니다. (feature 폴더는 나중에 archive 로 옮겨지므로 링크 대신 요약을 직접 복사해 둡니다) 기존 항목은 덮어쓰지 않고 위에 추가하며, 최대 3개까지만 유지합니다.
 - 모듈 간 의존 관계가 추가·변경·제거된 경우 `index.md` 의 **모듈 의존 관계** 표(SSOT)를 갱신합니다. (`modules/<domain>.md` 에는 module→module 엣지를 별도로 적지 않습니다)
 - 실행 흐름이 추가·변경된 경우 `index.md` 의 **주요 실행 흐름** 테이블을 갱신합니다.
 - 구현 중 코드에서 직접 확인된 암묵적 제약·주의사항을 `gotchas.md` 에 반영합니다. (위의 `gotchas.md 포맷` 섹션 작성 기준 참조)

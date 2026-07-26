@@ -1,7 +1,7 @@
 ---
 name: spec-init
 description: "Spec-Driven Development를 위한 프로젝트 초기화 스킬. ai-spec/projects 폴더 하위에 feature 폴더 구조를 확인·생성하고, requirement.md 템플릿과 docs/ 폴더를 셋업한다. spec 초기화, spec 생성, 새 기능 시작 요청 시 사용한다."
-argument-hint: "feature 폴더명 (예: dashboard, order-management). 생략 시 AI가 요구사항을 먼저 인터뷰한다."
+argument-hint: "feature 폴더명 (예: dashboard, order-management). 생략 시 AI가 feature명과 기획서 유무를 먼저 확인한다."
 ---
 
 # Spec 프로젝트 초기화 스킬
@@ -43,10 +43,10 @@ docs 분석 및 requirement.md 작성, todo.md 생성은 **spec-todo 스킬**에
 1. Feature명 (폴더명으로 사용됩니다. 영문 소문자, 하이픈 사용 권장)
    예) dashboard, order-management, product-analysis
 
-2. 기능 요약 (한 줄로 설명)
-
-3. 기획서나 참고 문서(PDF, 이미지 등)가 있나요? [있음 / 없음]
+2. 기획서나 참고 문서(PDF, 이미지 등)가 있나요? [있음 / 없음]
 ```
+
+> 요구사항 내용(기능 목표·배경 등)은 여기서 묻지 않는다. requirement.md 작성은 **spec-todo 스킬의 요구사항 인터뷰**가 전담한다 (이 스킬의 역할은 폴더 구조 초기화까지).
 
 feature명은 `ai-spec/` 하위 폴더명으로 사용되므로 **영문 소문자 + 하이픈** 형식으로 정리한다.
 사용자가 한글로 입력하면 적절한 영문명을 제안하고 확인받는다.
@@ -231,8 +231,8 @@ alwaysApply: true
 ### Step 6 — requirement.md 생성
 
 Step 2 에서 `requirement.md` 가 이미 존재(유지됨)로 확인된 경우 이 단계를 건너뛴다.
-존재하지 않는 경우에만, 인터뷰에서 수집한 내용을 바탕으로 `requirement.md` 템플릿을 생성한다.
-각 섹션은 `(작성 필요)` 로 채워 템플릿만 생성한다.
+존재하지 않는 경우에만 `requirement.md` 템플릿을 새로 생성한다.
+각 섹션은 `(작성 필요)` 로 남겨두고, 내용 작성은 **spec-todo 스킬의 요구사항 인터뷰**가 담당한다.
 
 템플릿 선택 규칙 및 기본 템플릿은 rules의 `requirement.md 템플릿 규칙` 참조.
 

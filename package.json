@@ -42,6 +42,7 @@
     "build": "tsc",
     "prepare": "tsc",
     "start": "node mcp-server/index.js",
+    "pretest": "tsc",
     "test": "vitest run",
     "version": "node scripts/sync-version.js && git add .claude-plugin/plugin.json .github/plugin/plugin.json .claude-plugin/marketplace.json"
   },
