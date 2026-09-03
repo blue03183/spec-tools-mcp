@@ -258,39 +258,43 @@ MCP 服务器连接后，在 AI 聊天中用自然语言请求技能。
 | 工具 | 描述 | 示例 |
 |------|------|------|
 | `spec_init` | 初始化新功能规范项目 | `用 spec_init 初始化 dashboard` |
-| `spec_todo` | 分析规划文档，生成 requirement.md · todo.md | `用 spec_todo 分析需求` |
-| `spec_work` | 为 todo 项编写计划 → 审批 → 实现 | `用 spec_work 处理 T-01` |
-| `get_rules` | 返回 spec-development-rules.md 的内容 | `显示开发规则` |
+| `spec_todo` | 分析规划文档、进行需求访谈；若变更跨多个模块，在生成 `todo.md` 前先设计 `architecture.md` | `用 spec_todo 分析需求` |
+| `spec_work` | 选择执行模式 → 为 todo 项编写计划 → 审批 → 实现 → 验证 | `用 spec_work 处理 T-01` |
+| `get_rules` | 通过 `name` 参数返回三份规则文档之一——`spec-development-rules`（默认）、`codebase-wiki-authoring` 或 `codebase-wiki` | `显示开发规则` |
 | `spec_status` | 显示所有 feature 的 todo 进度和待审批项 | `显示当前规范状态` |
 | `spec_handoff` | 生成交接文档，让其他开发者或新会话能立即接手 | `为 dashboard 生成交接文档` |
 | `spec_archive` | 将已完成的 feature 从 `projects/` 移至 `archive/` | `归档 dashboard feature` |
-| `spec_search` | 从 `_codebase/` 返回代码位置和符号；指定 `query` 时只返回匹配的章节 | `在代码库中搜索 OrderService` |
+| `spec_search` | 从 `_codebase/`（含 `generated/` 索引）返回代码位置和符号；指定 `query` 时只返回匹配的章节，省略时返回 `index.md` + 标题目录 | `在代码库中搜索 OrderService` |
+| `spec_codebase_map` | 基于源码重新生成 `_codebase/generated/`（基于正则表达式，不使用 LLM，0 token）——文件列表、导出符号、模块依赖图、目录树 | `重建代码库索引` |
 
 **工具角色与预期效果**
 
 **`spec_init`**  
-新功能开发开始时调用。在 `ai-spec/projects/<feature>/` 下创建独立的工作空间，使多个功能或开发者可以在同一仓库中无文件冲突地协作。同时创建或增量更新项目公共代码库 wiki（`ai-spec/_codebase/`）——首次运行时分析完整代码库，后续运行时仅重新分析自上次同步以来发生变更的文件。
+新功能开发开始时调用。在 `ai-spec/projects/<feature>/` 下创建独立的工作空间，使多个功能或开发者可以在同一仓库中无文件冲突地协作。同时为项目公共代码库 wiki（`ai-spec/_codebase/`）提出模块划分方案，经你批准后调用 `spec_codebase_map` 构建机械索引。若检测到对应的配置目录，还会为 Claude Code、Codex、Copilot、Cursor 设置上下文钩子，提醒助手在扫描源码前先查看 `_codebase/`。
 
 **`spec_todo`**  
-规划文档准备就绪后执行。分析 `docs/` 中的文件，生成 `requirement.md` 和简洁任务列表 `todo.md`——在实现开始前充当人机共同审阅需求的检查点。
+规划文档准备就绪后执行。分析 `docs/` 中的文件，通过一次只问一个问题的访谈流程编写 `requirement.md`——包含带 ID 标记的约束条件表，供后续文档按 ID 引用。若变更是跨模块的结构性调整（新的数据访问层、库替换、在 3 个以上任务中重复出现的模式），会先起草 `architecture.md` 并获得批准，然后才拆分 `todo.md`——这样任务边界遵循的是经过评审的结构，而非临时决定。
 
 **`spec_work`**  
-开始实现或接手上一会话时使用。强制执行计划 → 审批 → 实现的门控流程：先写 `plan.md`，人工审批后才能推进。实现开始时，Agent 会立即将 todo 项标记为 `[ ] IN PROGRESS`——即使会话因 token 限制等原因中断，下一个会话也能识别并恢复进行中的任务。每步进展记录到 `update.md`，确保跨会话精确续接。代码位置从 `_codebase/` 读取，无需重新扫描工作区；实现过程中新发现的信息会立即写回 `_codebase/`。
+开始实现或接手上一会话时使用。首先请你选择执行模式：**逐个审阅计划**（单独批准每份 `plan.md`）或**一次运行全部**（你的模式选择即作为剩余任务的一次性预批准）。无论哪种模式都强制执行计划 → 审批 → 实现的门控：先写 `tasks/T-NN-plan.md`，未获批准前禁止实现，并记录一份 `Approval Baseline`（批准时刻 `requirement.md`/`architecture.md`/该 todo 项的快照），使这些文件之后的任何修改都能正确使已过期的批准失效。实现开始时，Agent 会立即将 todo 项标记为 `[ ] IN PROGRESS`——即使会话中途中断，下一个会话也能通过对比计划中声明的变更与实际代码状态来判断剩余范围并继续（无需单独的进度文件）。已完成的任务会汇总进单一的 feature 级 `summary.md`，而不是逐任务记录。代码位置从 `_codebase/` 读取，无需重新扫描工作区；实现过程中新发现的信息会立即写回 `_codebase/`。
 
 **`get_rules`**  
-AI 需要回顾完整开发协议或确认工作方式时调用。返回完整的 `spec-development-rules.md`，确保 AI 遵循正确的规范驱动流程。
+AI 需要回顾开发协议时调用。默认的 `spec-development-rules` 覆盖 R1–R9 流程；`codebase-wiki-authoring` 覆盖 wiki 文件格式与更新规则（仅在写入 `_codebase/` 时需要）；`codebase-wiki` 覆盖如何读取 wiki 以及如何追溯某段代码*为何*是现在这个样子。只加载实际需要的文档，能让不涉及 wiki 的会话保持轻量。
 
 **`spec_status`**  
 多个功能同时推进、需要全局进度总览时使用。区分显示进行中（`IN PROGRESS`）与未开始（`TODO`）的任务，并一目了然地列出所有 feature 的 todo 完成率及待审批计划，避免遗漏任何审批请求。
 
 **`spec_handoff`**  
-向队友交接工作或需要长期暂停某功能时使用。将功能目标、todo 状态和关键代码位置整合为一份文档，让下一个会话或开发者无需重新扫描代码库即可立即接手。
+向队友交接工作或需要长期暂停某功能时使用。将功能目标、todo 状态、`summary.md` 中最后一次完成的条目，以及进行中任务的计划变更整合为一份文档，让下一个会话或开发者无需重新扫描代码库即可立即接手。
 
 **`spec_archive`**  
 功能完全完成后调用。将 feature 文件夹移至 `ai-spec/archive/`，保持 `projects/` 仅保留活跃工作。若存在未完成的 todo，或已有同名归档文件夹，操作将被阻止。
 
 **`spec_search`**  
-无需手动打开 `_codebase/` 即可快速查找文件位置或符号。指定 `query` 关键词时，只返回包含该内容的章节。适合快速定位某个类或函数的最新记录位置。
+无需手动打开 `_codebase/` 即可快速查找文件位置或符号。指定 `query` 关键词时，只返回包含该内容的章节。不带 `query` 调用时，仅返回 `index.md` 加上其余 wiki 文件的标题目录（而非完整内容），方便你先了解有什么，再用 query 查询细节。
+
+**`spec_codebase_map`**  
+重建 `_codebase/generated/`——wiki 中由代码机械推导出的那一半（文件列表、导出符号、模块依赖图、目录树）。它基于正则表达式，不涉及 LLM，因此调用成本几乎为零，每次读取 wiki 前都会重新运行，而不做新鲜度判断。wiki 的另一半（模块划分、模块专属模式、约定、注意事项）需要判断力，由 Agent 编写，此工具从不生成。
 
 #### 6. 工作流程
 
@@ -298,34 +302,37 @@ AI 需要回顾完整开发协议或确认工作方式时调用。返回完整�
 
 1. 使用 `spec_init` **初始化**项目
    - 创建 `ai-spec/projects/{project-name}/` 文件夹，包含 `requirement.md` 模板和可选的 `docs/` 文件夹
-   - 创建或更新共享代码库 wiki（`ai-spec/_codebase/`）——首次运行时完整分析，后续运行时仅基于 git 变更进行增量更新
+   - 为 `ai-spec/_codebase/` 提出模块划分方案，经批准后调用 `spec_codebase_map` 构建机械索引（文件列表、符号、依赖图）
+   - 若检测到对应配置目录，设置 IDE 上下文钩子（Claude Code / Codex / Copilot / Cursor）
 
 2. **上传规划文档**（可选）
    - 将 PDF、图片或其他规划文件复制到 `ai-spec/projects/{project-name}/docs/`
 
 3. **运行 `spec_todo`** 分析文档并生成规范文件
-   - 读取文档并编写 `requirement.md`——AI 会在继续前请你审阅
+   - 读取文档，进行一次只问一个问题的访谈，然后编写 `requirement.md`（含带 ID 标记的约束条件表）——AI 会在继续前请你审阅
    - 若包含 UI 变更，AI 会生成 `preview.html` 预览并在浏览器中打开供审阅
+   - 若变更是跨模块的结构性调整，会在拆分任务**之前**先起草 `architecture.md`（结构决策、被否决的方案、迁移策略）并请求批准——这样任务边界遵循的是经过评审的结构，而非临时决定。单模块变更则完全跳过此步
    - 生成简洁任务列表 `todo.md`（T-01、T-02……）
    - 需要端到端验证（界面流程、API 集成）的任务还会生成配对的 E2E 项（如 `T-01E`），仅在其实现任务（`T-01`）完成后才会执行
    - 若 `requirement.md` 已存在，分析内容将追加到现有需求下方
 
 4. **运行 `spec_work`** 实现每个任务
-   - AI 为选定任务编写 `plan.md` 并请求审批
-   - 直接审阅计划文件——若需修改，在 `plan.md` 的 `User Feedback` 部分填写反馈后选择 `需要修改`
-   - 输入 `审批` 或 `继续` 开始实现
-   - 审批门控在 MCP 服务器层强制执行：`plan.md` 处于 `[待审批]` 状态时，`spec_work` 返回阻止提示而非实现步骤，因此在你审批前不会编写任何代码
-   - 实现开始时，Agent 首先将 todo 项标记为 `[ ] IN PROGRESS`——会话中断（如 token 限制）时，下一个会话可以识别并恢复该任务
-   - 每个步骤完成时，进度记录在 `update.md` 中
+   - AI 首先请你选择执行模式：**逐个审阅计划**，或**一次运行全部**（你的模式选择即作为剩余任务的一次性预批准）
+   - AI 为选定任务编写 `tasks/T-NN-plan.md` 并请求审批（若已由批量模式覆盖则跳过）
+   - 直接审阅计划文件——若需修改，在 `User Feedback` 部分填写反馈后回复 `修改`
+   - 输入 `批准` 或 `继续`，或直接将 `Approval Status` 设为 `[승인]`，即可开始实现。批准时服务器还会记录一份 `Approval Baseline`——当时 `requirement.md`/`architecture.md` 的修改时间加上该 todo 项的快照——使这些文件之后的任何修改都能正确使批准失效，而不是悄悄过期
+   - 审批门控在服务器层强制执行：只要计划未显示 `Approval Status = [승인]`，`spec_work` 就返回阻止提示而非实现步骤，因此在你审批前不会编写任何代码。省略 todo 参数时（服务器会解析出当前活跃的 todo）门控同样生效，并且**默认拒绝**——若 `Approval Status` 行缺失或格式错误，会阻止实现而不是放行
+   - 实现开始时，Agent 首先将 todo 项标记为 `[ ] IN PROGRESS`——会话中断（如 token 限制）时，下一个会话可以通过对比计划中声明的变更与实际代码状态来检测并恢复
+   - 与计划的偏差不会被悄悄覆盖，而是带上标签（`[失败]`/`[确认]`/`[新增变更对象]`/……）追加到计划的“实现中变更”日志，使推理过程得以保留
 
 5. 开启新会话并再次调用 `spec_work` 即可**随时恢复**
-   - AI 先在 `todo.md` 中查找 `IN PROGRESS` 项并直接跳转到该任务，再从 `update.md` 的第一个未完成项继续
+   - AI 先在 `todo.md` 中查找 `IN PROGRESS` 项并直接跳转到该任务，再通过对比计划的变更日志与真实代码库（`git status`/`git diff`）来判断剩余范围——没有会过期的独立进度文件
    - `_codebase/` 提供持续积累的代码位置与模式知识，AI 无需每次会话或每个功能都从头扫描代码库
 
-6. 对每个后续任务重复步骤 3–4
+6. 对每个后续任务重复步骤 3–4。每完成一个任务，都会在 feature 级 `summary.md` 中追加一节——这是审阅者了解“改了什么、为什么改”的唯一文档
 
 7. **移交工作**时请求交接文档
-   - `spec_handoff` 生成包含功能目标、todo 状态、当前进度和关键代码位置的简洁文档
+   - `spec_handoff` 生成包含功能目标、todo 状态、`summary.md` 中最后完成的条目、以及进行中任务计划变更的简洁文档
 
 8. **功能完成**后归档以保持 `projects/` 整洁
    - `spec_archive` 将文件夹移至 `ai-spec/archive/`——若有未完成的 todo 或同名归档已存在，则会阻止操作
@@ -335,35 +342,52 @@ AI 需要回顾完整开发协议或确认工作方式时调用。返回完整�
 ```
 ai-spec
 ├─ _codebase/                      # 项目公共代码库 wiki（所有功能共享）
-│   ├─ index.md                    # 完整目录结构图、技术栈、模块-路径映射表
-│   ├─ last-synced.md              # 最后分析时间（git hash + 触发来源）
+│   ├─ index.md                    # 模块划分表（人工/Agent 批准）、项目概览、关键流程
+│   ├─ last-synced.md              # 变更追溯索引：判断类文档 → 触发来源（spec-work <feature>/T-NN 等）
 │   ├─ modules/
-│   │   └─ <domain>.md             # 按领域：关键文件、核心 API、模式、依赖关系
+│   │   └─ <domain>.md             # 按领域：职责 + 模块专属模式（判断性内容）
 │   ├─ conventions.md              # 公共约定、命名规则、架构模式
-│   └─ gotchas.md                  # 隐式约束与注意事项（人工编写 / 代码验证）
+│   ├─ gotchas.md                  # 隐式约束与注意事项（人工编写 / 代码验证）
+│   ├─ .mapignore                  # （可选）.gitignore 无法表达的、需要从索引中排除的路径
+│   └─ generated/                  # 由 spec_codebase_map 机械生成 —— 切勿手动编辑
+│       ├─ summary.md              # 扫描范围、排除项、各模块符号提取覆盖率
+│       ├─ dependencies.md         # 模块依赖图（import 级别，唯一可信来源）
+│       ├─ tree.md                 # 目录树
+│       └─ modules/<domain>.md     # 各模块的文件列表、导出符号、外部依赖
 ├─ templates/                      # （可选）自定义模板
 │   ├─ requirement.md              # 自定义需求模板
 │   └─ todo.md                     # 自定义 todo 模板
 └─ projects/
     └─ <feature>                   # 每个功能的项目文件夹
-        ├─ requirement.md          # 需求文档（唯一可信来源）
+        ├─ requirement.md          # 需求文档（唯一可信来源），含带 ID 标记的约束条件表
+        ├─ architecture.md         # （条件性）贯穿整个 feature 的结构决策 + 被否决的方案 —— 仅用于跨模块变更
         ├─ preview.html            # UI 预览（包含 UI 变更时生成）
         ├─ todo.md                 # AI 生成的任务列表
+        ├─ summary.md              # feature 级变更日志 —— 每完成一个任务追加一节
         ├─ docs/                   # 原始规划文件（PDF、图片等）
-        └─ <T-编号>-<摘要>/        # 每个任务的文件夹
-            ├─ plan.md             # 设计意图、实现方案、审批状态
-            └─ update.md           # 实现进度日志 + 审阅清单
+        └─ tasks/
+            └─ T-NN-plan.md        # 各任务的设计意图、实现方案、审批状态（E2E 任务：T-NNE-plan.md）
 ```
 
-**`_codebase/` 的作用**：AI 在此记录发现的文件位置、schema 和模式，并在所有功能间共享——与按功能缓存不同，知识随时间不断积累。新功能越多、完成的任务越多，冗余探索就越少。
+**`_codebase/` 的作用**：分为两类文件。`generated/**` 在每次调用 `spec_codebase_map` 时从零重建（基于正则表达式，不涉及 LLM，几乎零成本），因此绝不应手动编辑——里面的错误应通过修正模块映射来解决，而不是直接改文件。其余全部是判断性内容，由 Agent 编写（`gotchas.md` 则由人工编写），只有在背后的判断发生变化时才会更新。这种划分意味着文件/符号/依赖数据始终保持最新且无需 token 成本，而更难推导的知识（模块边界为何如此划定、遵循什么模式）则能跨会话持续保留。
 
 **自定义模板**：添加 `ai-spec/templates/requirement.md` 或 `ai-spec/templates/todo.md`，可使用自定义模板格式替代内置默认值。
+
+> **格式约定**：`spec_status`、`spec_work`、`spec_handoff` 和 `spec_archive` 工具会解析这些文件，因此自定义模板必须保留可解析的结构：
+> - `todo.md` —— 每一项以 `## [T-NN] 标题` 标题开头，并包含一行含 `[ ] TODO`、`[ ] IN PROGRESS` 或 `[x]` 的 `상태`（状态）行
+> - `tasks/T-NN-plan.md` —— 一行 `Approval Status`，其后跟 `[대기]`（待审批）或 `[승인]`（已批准）；若缺失或格式错误，`spec_work` 会为了安全而阻止实现。已批准的计划还应带有记录批准时输入内容的 `Approval Baseline`
+> - `requirement.md` —— 保留 `## 기능 목표`（目标）标题，以便 `spec_handoff` 能提取功能目标
+>
+> 采用此格式之前编写的规范（按任务划分的 `<T-NN>-<摘要>/{plan.md,update.md}` 文件夹格式）仍可正常使用——当 `tasks/T-NN-plan.md` 不存在时，`spec_work` 会回退到旧路径，内置技能会在首次接触时完成迁移。完整约定见 `get_rules`（`name: "spec-development-rules"`）中的“포맷 계약”，迁移规则见“기존 spec 하위 호환”。
 
 #### 8. 注意事项
 
 - `ai-spec/_codebase/` 是持续积累的代码库知识库。通过 `spec_init` 构建一次后，后续所有功能和任务都可直接引用，无需重新扫描工作区——随着项目规模增长，节省的 token 也越来越可观。
-- `_codebase/` 是所有 feature 共享的文件。如果多个开发者同时修改同一模块，可能会产生 git 合并冲突——请将 `_codebase/` 的变更与代码变更放在同一个 PR 中一起评审和合并。
+- `_codebase/` 是所有 feature 共享的文件。如果多个开发者同时修改同一模块，`generated/**` 可能会产生 git 合并冲突——不要手动合并这些文件，合并完成后重新调用一次 `spec_codebase_map`，让它基于合并后的代码重新生成（它是源码的纯函数，因此只有重新生成的结果才是正确的）。`index.md`/`modules/**`/`conventions.md`/`gotchas.md`/`last-synced.md` 属于判断性文档，可以正常合并。
 - 当上下文过长时，AI 的准确性可能下降。建议为每个 TODO 项开启新会话。直接传入任务编号（如 `spec_work T-02`）可直接跳至该项。
+- `_codebase/generated/` 在每次调用 `spec_codebase_map` 时都会完整重建，而不是基于 git 做新鲜度判断——扫描基于正则表达式、不涉及 LLM，因此重新运行只需几百毫秒、0 token，且只有内容真正发生变化时才会写文件（不会在空跑时使助手的提示缓存失效）。有无 git 均可正常工作；没有 git 时会回退为直接遍历文件系统（此时不会遵循 `.gitignore`，可用 `.mapignore` 补充）。
+- **Token 效率**：为每个 TODO 项开启新会话（长上下文会降低准确性并增加成本），调用 `spec_search` 时带上 `query` 而不是导出整个 wiki，并保持 `_codebase/` 条目简洁、以表格为主，让项目规模增长后搜索和查阅成本仍然低廉。
+- **复用技能上下文**：正如 `get_rules` 每个会话只拉取一次，已在上下文中的技能也不会重复拉取。`spec_work` 是例外，因为它必须被重新调用以检查审批门控——在这些重新调用时传入 `skill_loaded=true`，服务器就只返回门控判定结果而省略技能正文。内置技能会自动指示 Agent 这样做。
 
 ---
 

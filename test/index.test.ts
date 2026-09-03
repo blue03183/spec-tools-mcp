@@ -16,9 +16,9 @@ describe("MCP 서버 로드 확인", () => {
     await client.connect(clientTransport);
   });
 
-  it("8개 도구가 등록되어 있다", async () => {
+  it("9개 도구가 등록되어 있다", async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(8);
+    expect(tools).toHaveLength(9);
     const names = tools.map((t) => t.name);
     expect(names).toContain("spec_init");
     expect(names).toContain("spec_todo");
@@ -28,6 +28,7 @@ describe("MCP 서버 로드 확인", () => {
     expect(names).toContain("spec_handoff");
     expect(names).toContain("spec_archive");
     expect(names).toContain("spec_search");
+    expect(names).toContain("spec_codebase_map");
   });
 
   // ── 기존 도구 ──────────────────────────────────────────────────────────────
@@ -54,6 +55,18 @@ describe("MCP 서버 로드 확인", () => {
     const result = await client.callTool({ name: "get_rules", arguments: {} });
     const text = (result.content[0] as { text: string }).text;
     expect(text).toContain("Spec-Driven Development");
+  });
+
+  it("get_rules — name=codebase-wiki-authoring 지정 시 해당 문서를 반환한다", async () => {
+    const result = await client.callTool({ name: "get_rules", arguments: { name: "codebase-wiki-authoring" } });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("판단 문서와 생성 문서");
+  });
+
+  it("get_rules — name=codebase-wiki 지정 시 해당 문서를 반환한다", async () => {
+    const result = await client.callTool({ name: "get_rules", arguments: { name: "codebase-wiki" } });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("변경 근거 역추적");
   });
 
   // ── 신규 도구 ──────────────────────────────────────────────────────────────
@@ -196,5 +209,154 @@ describe("spec_work 승인 게이트", () => {
     expect(slimText).toContain("승인 확인");
     expect(slimText).toContain("본문을 생략");
     expect(slimText.length).toBeLessThan(fullText.length);
+  });
+});
+
+// spec_codebase_map — 위키 없음 가드와 실제 산출물 생성을 검증한다.
+describe("spec_codebase_map", () => {
+  let client: Client;
+  let tmpDir: string;
+  let cwd: string;
+
+  beforeAll(async () => {
+    cwd = process.cwd();
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spec-map-"));
+    process.chdir(tmpDir);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await createServer().connect(serverTransport);
+    client = new Client({ name: "test-client", version: "1.0.0" });
+    await client.connect(clientTransport);
+  });
+
+  afterAll(async () => {
+    process.chdir(cwd);
+    await fs.remove(tmpDir);
+  });
+
+  it("index.md 가 없으면 위키를 새로 만들지 않고 안내만 반환한다", async () => {
+    const result = await client.callTool({ name: "spec_codebase_map", arguments: {} });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("코드베이스 위키가 없습니다");
+    expect(await fs.pathExists(path.join(tmpDir, "ai-spec", "_codebase", "generated"))).toBe(false);
+  });
+
+  it("모듈 맵이 있으면 generated/ 를 실제로 생성한다", async () => {
+    const codebaseDir = path.join(tmpDir, "ai-spec", "_codebase");
+    await fs.ensureDir(codebaseDir);
+    await fs.writeFile(
+      path.join(codebaseDir, "index.md"),
+      [
+        "# 코드베이스 인덱스",
+        "",
+        "## 모듈 맵",
+        "| 경로 패턴 | 모듈 | 설명 |",
+        "|-----------|------|------|",
+        "| `src/order/**` | order | 주문 처리 |",
+        "",
+      ].join("\n"),
+    );
+    await fs.ensureDir(path.join(tmpDir, "src", "order"));
+    await fs.writeFile(
+      path.join(tmpDir, "src", "order", "order.service.ts"),
+      "export class OrderService {\n  getList() { return []; }\n}\n",
+    );
+
+    const result = await client.callTool({ name: "spec_codebase_map", arguments: {} });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("산출물: 갱신");
+
+    const generatedDir = path.join(codebaseDir, "generated");
+    expect(await fs.pathExists(path.join(generatedDir, "summary.md"))).toBe(true);
+    expect(await fs.pathExists(path.join(generatedDir, "dependencies.md"))).toBe(true);
+    expect(await fs.pathExists(path.join(generatedDir, "tree.md"))).toBe(true);
+    const moduleDoc = await fs.readFile(path.join(generatedDir, "modules", "order.md"), "utf-8");
+    expect(moduleDoc).toContain("OrderService");
+  });
+
+  it("module 지정 시 진단 모드로 동작하고 파일을 다시 쓰지 않는다", async () => {
+    const result = await client.callTool({ name: "spec_codebase_map", arguments: { module: "order" } });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("진단 모드");
+    expect(text).toContain("OrderService");
+  });
+
+  it("spec_search 가 generated/modules/ 에서 심볼을 찾는다", async () => {
+    const result = await client.callTool({ name: "spec_search", arguments: { query: "OrderService" } });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("generated/modules/order.md");
+    expect(text).toContain("OrderService");
+  });
+});
+
+// spec_handoff — 신규 경로(tasks/T-NN-plan.md · summary.md)와 구버전 update.md 폴백을 검증한다.
+describe("spec_handoff — 경로 우선순위", () => {
+  let client: Client;
+  let tmpDir: string;
+  let cwd: string;
+
+  beforeAll(async () => {
+    cwd = process.cwd();
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "spec-handoff-"));
+    process.chdir(tmpDir);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await createServer().connect(serverTransport);
+    client = new Client({ name: "test-client", version: "1.0.0" });
+    await client.connect(clientTransport);
+  });
+
+  afterAll(async () => {
+    process.chdir(cwd);
+    await fs.remove(tmpDir);
+  });
+
+  it("신규 경로: tasks/T-NN-plan.md 의 변경 대상·구현 중 변경과 summary.md 의 마지막 완료 섹션을 반영한다", async () => {
+    const featDir = path.join(tmpDir, "ai-spec", "projects", "newstyle");
+    await fs.ensureDir(path.join(featDir, "tasks"));
+    await fs.writeFile(path.join(featDir, "requirement.md"), "# req\n## 기능 목표\n목표\n");
+    await fs.writeFile(
+      path.join(featDir, "todo.md"),
+      "## [T-01] 첫 항목\n- 상태: [x] 완료\n- 작업내용: x\n\n## [T-02] 둘째 항목\n- 상태: [ ] IN PROGRESS\n- 작업내용: y\n",
+    );
+    await fs.writeFile(
+      path.join(featDir, "summary.md"),
+      "# 요약\n\n## 항목별 이력\n\n### [T-01] 첫 항목\n- 완료: 2026-01-01\n- 검증: `npm test` 통과\n",
+    );
+    await fs.writeFile(
+      path.join(featDir, "tasks", "T-02-plan.md"),
+      [
+        "# [T-02] 둘째 항목",
+        "",
+        "### 변경 대상",
+        "| 파일 | 변경 유형 | 작업 내용 |",
+        "|------|-----------|-----------|",
+        "| `src/x.ts` | 수정 | x 처리 |",
+        "",
+        "## 구현 중 변경",
+        "- [실패] 시도: A / 결과: 실패 / 변경: B / 근거: 이유",
+      ].join("\n"),
+    );
+
+    const result = await client.callTool({ name: "spec_handoff", arguments: { feature: "newstyle" } });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("마지막 완료 항목");
+    expect(text).toContain("[T-01] 첫 항목");
+    expect(text).toContain("현재 작업 중 (T-02: 둘째 항목)");
+    expect(text).toContain("src/x.ts");
+    expect(text).toContain("[실패]");
+  });
+
+  it("구버전 경로: tasks/T-NN-plan.md 가 없으면 <T-NN>-요약/update.md 로 폴백한다", async () => {
+    const featDir = path.join(tmpDir, "ai-spec", "projects", "legacy");
+    const legacyDir = path.join(featDir, "T-01-demo");
+    await fs.ensureDir(legacyDir);
+    await fs.writeFile(path.join(featDir, "requirement.md"), "# req\n## 기능 목표\n목표\n");
+    await fs.writeFile(path.join(featDir, "todo.md"), "## [T-01] 항목\n- 상태: [ ] IN PROGRESS\n- 작업내용: x\n");
+    await fs.writeFile(path.join(legacyDir, "update.md"), "## 작업 목록\n\n- [x] A\n- [ ] B\n");
+
+    const result = await client.callTool({ name: "spec_handoff", arguments: { feature: "legacy" } });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("현재 작업 중 (T-01: 항목)");
+    expect(text).toContain("- [x] A");
+    expect(text).toContain("- [ ] B");
   });
 });

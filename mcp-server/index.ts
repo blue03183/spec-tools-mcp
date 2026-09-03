@@ -6,6 +6,7 @@ import { z } from "zod";
 import fs from "fs-extra";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
+import { runCodebaseMap } from "./codebase-map.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const KIT_ROOT = path.resolve(__dirname, "..");
@@ -79,13 +80,17 @@ function parseTodos(content: string): TodoItem[] {
   return items;
 }
 
+// 신규 경로(`tasks/T-NN-plan.md`)를 우선 조회하고, 없으면 구버전 경로(`<T-NN>-요약/plan.md`)로
+// 폴백한다. 이관(파일 이동)은 spec-work 스킬의 절차이므로 이 함수는 옮기지 않고 찾기만 한다.
 async function findPlanMd(featDir: string, todoId: string): Promise<string | null> {
+  const newPath = path.join(featDir, "tasks", `${todoId}-plan.md`);
+  if (await fs.pathExists(newPath)) return newPath;
   try {
     const entries = await fs.readdir(featDir);
     const match = entries.find(e => e.startsWith(`${todoId}-`));
     if (!match) return null;
-    const planPath = path.join(featDir, match, "plan.md");
-    return (await fs.pathExists(planPath)) ? planPath : null;
+    const legacyPath = path.join(featDir, match, "plan.md");
+    return (await fs.pathExists(legacyPath)) ? legacyPath : null;
   } catch {
     return null;
   }
@@ -115,6 +120,8 @@ async function readApprovalState(planPath: string): Promise<ApprovalState> {
   }
 }
 
+// `update.md` 는 구버전 산출물이다(현재 규칙은 summary.md 로 대체). 구버전 spec 하위 호환을
+// 위해서만 남겨둔다.
 async function findUpdateMd(featDir: string, todoId: string): Promise<string | null> {
   try {
     const entries = await fs.readdir(featDir);
@@ -125,6 +132,35 @@ async function findUpdateMd(featDir: string, todoId: string): Promise<string | n
   } catch {
     return null;
   }
+}
+
+// plan.md 에서 "구현 중 변경" 섹션의 실제 목록 항목(`- `로 시작)만 추출한다.
+// HTML 안내 주석·구버전 `(없음)` 만 있으면 변경 없음으로 보고 빈 문자열을 반환한다.
+function extractImplementationChanges(planContent: string): string {
+  const match = planContent.match(/##\s*구현 중 변경\n([\s\S]*?)(?=\n##|$)/);
+  if (!match) return "";
+  const items = match[1].split("\n").filter((l) => l.trim().startsWith("- "));
+  return items.join("\n");
+}
+
+// plan.md 에서 "변경 대상" 표를 추출한다. 계획된 파일 범위를 인계 문서에 보여주기 위함이다.
+function extractChangeTargets(planContent: string): string {
+  const match = planContent.match(/###\s*변경 대상\n([\s\S]*?)(?=\n##|\n###|$)/);
+  return match ? match[1].trim() : "";
+}
+
+async function findSummaryMd(featDir: string): Promise<string | null> {
+  const p = path.join(featDir, "summary.md");
+  return (await fs.pathExists(p)) ? p : null;
+}
+
+// summary.md 의 "항목별 이력" 중 마지막 섹션(`### [T-NN] ...`)을 반환한다.
+// Common > summary.md 읽기 범위 규칙대로, 다음 세션은 이 섹션만 보면 직전 상태를 파악할 수 있다.
+function extractLastSummarySection(summaryContent: string): { title: string; body: string } | null {
+  const sections = [...summaryContent.matchAll(/^###\s+(.+)\n([\s\S]*?)(?=\n###\s|\n---|\n##\s|$)/gm)];
+  if (!sections.length) return null;
+  const last = sections[sections.length - 1];
+  return { title: last[1].trim(), body: last[2].trim() };
 }
 
 interface Section { heading: string; body: string; }
@@ -146,20 +182,25 @@ function splitSections(content: string): Section[] {
   return sections;
 }
 
-// _codebase/ 위키 파일 목록을 수집한다. (index → conventions → gotchas → modules/*)
+async function collectMdFiles(dir: string): Promise<string[]> {
+  if (!(await fs.pathExists(dir))) return [];
+  const entries = await fs.readdir(dir);
+  return entries.filter((e) => e.endsWith(".md")).sort().map((e) => path.join(dir, e));
+}
+
+// _codebase/ 위키 파일 목록을 수집한다.
+// 판단 문서(index → conventions → gotchas → modules/*)를 먼저, 이어서 spec_codebase_map 이
+// 만드는 생성 문서(generated/*.md → generated/modules/*.md)를 담는다. 둘 다 검색 대상이다 —
+// 파일·심볼 위치는 generated/ 에만 있으므로 이를 빼면 spec_search 로 심볼을 찾을 수 없다.
 async function collectCodebaseFiles(codebaseDir: string): Promise<string[]> {
   const files: string[] = [];
   for (const name of ["index.md", "conventions.md", "gotchas.md"]) {
     const p = path.join(codebaseDir, name);
     if (await fs.pathExists(p)) files.push(p);
   }
-  const modulesDir = path.join(codebaseDir, "modules");
-  if (await fs.pathExists(modulesDir)) {
-    const entries = await fs.readdir(modulesDir);
-    for (const e of entries.filter((e) => e.endsWith(".md")).sort()) {
-      files.push(path.join(modulesDir, e));
-    }
-  }
+  files.push(...(await collectMdFiles(path.join(codebaseDir, "modules"))));
+  files.push(...(await collectMdFiles(path.join(codebaseDir, "generated"))));
+  files.push(...(await collectMdFiles(path.join(codebaseDir, "generated", "modules"))));
   return files;
 }
 
@@ -276,15 +317,35 @@ export function createServer() {
 
   server.tool(
     "get_rules",
-    "spec-development-rules.md 내용을 반환합니다.",
-    {},
-    async () => {
-      const rulesPath = path.join(RULES_DIR, "spec-development-rules.md");
+    "Spec Development Rules 문서를 반환합니다. name 으로 spec-development-rules(기본값)·codebase-wiki-authoring·codebase-wiki 세 문서 중 하나를 지정합니다. 위키를 갱신해야 하는 시점에만 codebase-wiki-authoring 을, 위키를 읽기만 할 때는 codebase-wiki 를 불러오세요.",
+    {
+      name: z.enum(["spec-development-rules", "codebase-wiki-authoring", "codebase-wiki"])
+        .optional()
+        .describe("반환할 규칙 문서. 생략 시 spec-development-rules."),
+    },
+    async ({ name = "spec-development-rules" }) => {
+      const rulesPath = path.join(RULES_DIR, `${name}.md`);
       const raw = await cachedRead(rulesPath);
       const content = SPEC_ROOT_DIR !== "ai-spec"
         ? raw.replaceAll("ai-spec/", `${SPEC_ROOT_DIR}/`)
         : raw;
       return { content: [{ type: "text" as const, text: buildPrefix("규칙") + content }] };
+    }
+  );
+
+  server.tool(
+    "spec_codebase_map",
+    "ai-spec/_codebase/generated/ 를 코드에서 정규식으로 재생성한다 (LLM 미사용, 0토큰). index.md 의 모듈 맵을 입력으로 파일 목록·심볼·모듈 의존 관계·디렉토리 구조를 만든다. module 지정 시 그 모듈만 진단(파일 미기록), unmapped 지정 시 미분류 파일 전체 목록을 반환한다.",
+    {
+      module: z.string().optional().describe("진단할 모듈명 하나만 지정 (파일을 쓰지 않고 결과만 반환)"),
+      unmapped: z.boolean().optional().describe("미분류 파일 전체 목록을 반환 (파일을 쓰지 않는 진단 모드)"),
+      json: z.boolean().optional().describe("결과를 JSON 문자열로 반환"),
+      dryRun: z.boolean().optional().describe("파일을 쓰지 않고 결과만 미리 본다"),
+      noGit: z.boolean().optional().describe("git 대신 파일시스템 직접 순회 사용 (git 저장소가 아닐 때)"),
+    },
+    async ({ module, unmapped, json, dryRun, noGit }) => {
+      const result = runCodebaseMap({ module, unmapped, json, dryRun, noGit });
+      return { content: [{ type: "text" as const, text: result.text }] };
     }
   );
 
@@ -412,8 +473,29 @@ export function createServer() {
         }
         doc += "\n";
 
-        // 현재 진행 중인 todo의 update.md
+        // 마지막 완료 항목 (summary.md) — Common > summary.md 읽기 범위에 따라 직전 상태의 요약이다.
+        const summaryPath = await findSummaryMd(featDir);
+        if (summaryPath) {
+          const last = extractLastSummarySection(await fs.readFile(summaryPath, "utf-8"));
+          if (last) {
+            doc += `## 마지막 완료 항목 (summary.md)\n### ${last.title}\n${last.body}\n\n`;
+          }
+        }
+
+        // 현재 진행 중인 todo: tasks/T-NN-plan.md 우선, 없으면 구버전 update.md 로 폴백.
         for (const todo of pending) {
+          const planPath = await findPlanMd(featDir, todo.id);
+          if (planPath) {
+            const planContent = await fs.readFile(planPath, "utf-8");
+            const changes = extractImplementationChanges(planContent);
+            const targets = extractChangeTargets(planContent);
+            if (changes || targets) {
+              doc += `## 현재 작업 중 (${todo.id}: ${todo.title})\n`;
+              if (targets) doc += `### 변경 대상\n${targets}\n\n`;
+              if (changes) doc += `### 구현 중 변경\n${changes}\n\n`;
+            }
+            break;
+          }
           const updatePath = await findUpdateMd(featDir, todo.id);
           if (updatePath) {
             const updateContent = await fs.readFile(updatePath, "utf-8");
