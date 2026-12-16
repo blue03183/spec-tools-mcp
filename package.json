@@ -1,6 +1,6 @@
 {
   "name": "spec-tools-mcp",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "MCP toolkit that gives AI agents a structured spec-driven development workflow",
   "type": "module",
   "main": "mcp-server/index.js",
