@@ -9,6 +9,7 @@
     "bin/",
     "mcp-server/",
     "skills/",
+    "agents/",
     "rules/"
   ],
   "keywords": [

@@ -227,7 +227,7 @@ npm install spec-tools-mcp --save-dev
 get_rules
 ```
 
-如果服务器已连接，AI 将列出八个工具（`spec_init`、`spec_todo`、`spec_work`、`get_rules`、`spec_status`、`spec_handoff`、`spec_archive`、`spec_search`）或返回开发规则文档。
+如果服务器已连接，AI 将列出十个工具（`spec_init`、`spec_todo`、`spec_work`、`get_rules`、`spec_status`、`spec_handoff`、`spec_archive`、`spec_search`、`spec_codebase_map`、`spec_baseline`）或返回开发规则文档。
 
 #### 4. 使用技能
 
@@ -260,12 +260,13 @@ MCP 服务器连接后，在 AI 聊天中用自然语言请求技能。
 | `spec_init` | 初始化新功能规范项目 | `用 spec_init 初始化 dashboard` |
 | `spec_todo` | 分析规划文档、进行需求访谈；若变更跨多个模块，在生成 `todo.md` 前先设计 `architecture.md` | `用 spec_todo 分析需求` |
 | `spec_work` | 选择执行模式 → 为 todo 项编写计划 → 审批 → 实现 → 验证 | `用 spec_work 处理 T-01` |
-| `get_rules` | 通过 `name` 参数返回三份规则文档之一——`spec-development-rules`（默认）、`codebase-wiki-authoring` 或 `codebase-wiki` | `显示开发规则` |
+| `get_rules` | 通过 `name` 返回规则、流程或模板文档——`spec-development-rules`（默认）、`spec-implementation-rules`（R5~R9）、`codebase-wiki-authoring`、`codebase-wiki`、`change-rationale` 以及 4 个模板。传入 `section` 只返回其中一节 | `显示开发规则` |
 | `spec_status` | 显示所有 feature 的 todo 进度和待审批项 | `显示当前规范状态` |
 | `spec_handoff` | 生成交接文档，让其他开发者或新会话能立即接手 | `为 dashboard 生成交接文档` |
 | `spec_archive` | 将已完成的 feature 从 `projects/` 移至 `archive/` | `归档 dashboard feature` |
 | `spec_search` | 从 `_codebase/`（含 `generated/` 索引）返回代码位置和符号；指定 `query` 时只返回匹配的章节，省略时返回 `index.md` + 标题目录 | `在代码库中搜索 OrderService` |
 | `spec_codebase_map` | 基于源码重新生成 `_codebase/generated/`（基于正则表达式，不使用 LLM，0 token）——文件列表、导出符号、模块依赖图、目录树 | `重建代码库索引` |
+| `spec_baseline` | 把工作区（含未跟踪文件）快照为交叉评审基准点，对比其后的变更，或删除基准点 — 供 `spec_work` 交叉评审使用 | `为 T-01 创建评审基准点` |
 
 **工具角色与预期效果**
 
@@ -279,7 +280,7 @@ MCP 服务器连接后，在 AI 聊天中用自然语言请求技能。
 开始实现或接手上一会话时使用。首先请你选择执行模式：**逐个审阅计划**（单独批准每份 `plan.md`）或**一次运行全部**（你的模式选择即作为剩余任务的一次性预批准）。无论哪种模式都强制执行计划 → 审批 → 实现的门控：先写 `tasks/T-NN-plan.md`，未获批准前禁止实现，并记录一份 `Approval Baseline`（批准时刻 `requirement.md`/`architecture.md`/该 todo 项的快照），使这些文件之后的任何修改都能正确使已过期的批准失效。实现开始时，Agent 会立即将 todo 项标记为 `[ ] IN PROGRESS`——即使会话中途中断，下一个会话也能通过对比计划中声明的变更与实际代码状态来判断剩余范围并继续（无需单独的进度文件）。已完成的任务会汇总进单一的 feature 级 `summary.md`，而不是逐任务记录。代码位置从 `_codebase/` 读取，无需重新扫描工作区；实现过程中新发现的信息会立即写回 `_codebase/`。
 
 **`get_rules`**  
-AI 需要回顾开发协议时调用。默认的 `spec-development-rules` 覆盖 R1–R9 流程；`codebase-wiki-authoring` 覆盖 wiki 文件格式与更新规则（仅在写入 `_codebase/` 时需要）；`codebase-wiki` 覆盖如何读取 wiki 以及如何追溯某段代码*为何*是现在这个样子。只加载实际需要的文档，能让不涉及 wiki 的会话保持轻量。
+当 AI 需要回顾开发协议时调用。默认的 `spec-development-rules` 涵盖 R1~R4 与通用格式契约；`spec-implementation-rules` 涵盖 R5~R9（计划、审批、实现、验证、报告），仅由 `spec_work` 加载；`codebase-wiki-authoring` 涵盖 wiki 文件格式与更新规则（仅在写入 `_codebase/` 时需要）；`codebase-wiki` 说明如何读取 wiki；`change-rationale` 说明删除代码前如何追溯其成因。4 个模板也以同样方式获取。传入 `section`（如 `R6 > 승인 범위와 구현 중 변경`）只返回一节而非整份文档，随附的代理用它只读取任务所需内容。
 
 **`spec_status`**  
 多个功能同时推进、需要全局进度总览时使用。区分显示进行中（`IN PROGRESS`）与未开始（`TODO`）的任务，并一目了然地列出所有 feature 的 todo 完成率及待审批计划，避免遗漏任何审批请求。
@@ -294,7 +295,10 @@ AI 需要回顾开发协议时调用。默认的 `spec-development-rules` 覆盖
 无需手动打开 `_codebase/` 即可快速查找文件位置或符号。指定 `query` 关键词时，只返回包含该内容的章节。不带 `query` 调用时，仅返回 `index.md` 加上其余 wiki 文件的标题目录（而非完整内容），方便你先了解有什么，再用 query 查询细节。
 
 **`spec_codebase_map`**  
-重建 `_codebase/generated/`——wiki 中由代码机械推导出的那一半（文件列表、导出符号、模块依赖图、目录树）。它基于正则表达式，不涉及 LLM，因此调用成本几乎为零，每次读取 wiki 前都会重新运行，而不做新鲜度判断。wiki 的另一半（模块划分、模块专属模式、约定、注意事项）需要判断力，由 Agent 编写，此工具从不生成。
+重建 `_codebase/generated/`——wiki 中由代码机械推导出的那一半（文件列表、导出符号、模块依赖图、目录树）。它基于正则表达式，不涉及 LLM，因此调用成本几乎为零，每次读取 wiki 前都会重新运行，而不做新鲜度判断。wiki 的另一半（模块划分、模块专属模式、约定、注意事项）需要判断力，由 Agent 编写，此工具从不生成。 除完整重建外，还有三种不写文件的只读模式：`survey`（按目录统计源文件数及第三方/构建产物候选，无需 `index.md`）、`where`（按名称/API 路由列表查询定义行范围与引用位置）以及 `module`/`unmapped` 诊断。
+
+**`spec_baseline`**  
+供 `spec_work` 的交叉评审使用。`create` 把包含已跟踪和未跟踪文件的工作区快照固定到 `refs/spec-baseline/<feature>/<label>`，不改动 index 和工作区；`diff` 以列表或内容形式显示其后的变更（不含 spec 目录）；`drop` 删除基准点。快照会把文件内容保存为 git 对象，因此遇到疑似密钥的新文件（`.env`、`*.pem` 等）或超过 5MB 的文件会停止而不创建（exit 4）。
 
 #### 6. 工作流程
 
@@ -343,7 +347,6 @@ AI 需要回顾开发协议时调用。默认的 `spec-development-rules` 覆盖
 ai-spec
 ├─ _codebase/                      # 项目公共代码库 wiki（所有功能共享）
 │   ├─ index.md                    # 模块划分表（人工/Agent 批准）、项目概览、关键流程
-│   ├─ last-synced.md              # 变更追溯索引：判断类文档 → 触发来源（spec-work <feature>/T-NN 等）
 │   ├─ modules/
 │   │   └─ <domain>.md             # 按领域：职责 + 模块专属模式（判断性内容）
 │   ├─ conventions.md              # 公共约定、命名规则、架构模式
@@ -369,6 +372,8 @@ ai-spec
             └─ T-NN-plan.md        # 各任务的设计意图、实现方案、审批状态（E2E 任务：T-NNE-plan.md）
 ```
 
+**代理（Agents）**: 插件还在 `agents/` 中附带三个代理定义。`spec-scaffolder`（用已批准的模块图在后台构建 wiki）、`spec-implementer`（对单个 todo 项执行 plan、实现、验证和记录）、`spec-verifier`（在独立上下文中交叉评审，不修改代码）。`spec_work` 会询问是委派还是在当前会话中执行。仅安装 MCP 时代理不可用，由当前会话直接执行，审批关卡相同。
+
 **`_codebase/` 的作用**：分为两类文件。`generated/**` 在每次调用 `spec_codebase_map` 时从零重建（基于正则表达式，不涉及 LLM，几乎零成本），因此绝不应手动编辑——里面的错误应通过修正模块映射来解决，而不是直接改文件。其余全部是判断性内容，由 Agent 编写（`gotchas.md` 则由人工编写），只有在背后的判断发生变化时才会更新。这种划分意味着文件/符号/依赖数据始终保持最新且无需 token 成本，而更难推导的知识（模块边界为何如此划定、遵循什么模式）则能跨会话持续保留。
 
 **自定义模板**：添加 `ai-spec/templates/requirement.md` 或 `ai-spec/templates/todo.md`，可使用自定义模板格式替代内置默认值。
@@ -383,7 +388,7 @@ ai-spec
 #### 8. 注意事项
 
 - `ai-spec/_codebase/` 是持续积累的代码库知识库。通过 `spec_init` 构建一次后，后续所有功能和任务都可直接引用，无需重新扫描工作区——随着项目规模增长，节省的 token 也越来越可观。
-- `_codebase/` 是所有 feature 共享的文件。如果多个开发者同时修改同一模块，`generated/**` 可能会产生 git 合并冲突——不要手动合并这些文件，合并完成后重新调用一次 `spec_codebase_map`，让它基于合并后的代码重新生成（它是源码的纯函数，因此只有重新生成的结果才是正确的）。`index.md`/`modules/**`/`conventions.md`/`gotchas.md`/`last-synced.md` 属于判断性文档，可以正常合并。
+- `_codebase/` 是所有 feature 共享的文件。如果多个开发者同时修改同一模块，`generated/**` 可能会产生 git 合并冲突——不要手动合并这些文件，合并完成后重新调用一次 `spec_codebase_map`，让它基于合并后的代码重新生成（它是源码的纯函数，因此只有重新生成的结果才是正确的）。`index.md`/`modules/**`/`conventions.md`/`gotchas.md` 属于判断性文档，可以正常合并。
 - 当上下文过长时，AI 的准确性可能下降。建议为每个 TODO 项开启新会话。直接传入任务编号（如 `spec_work T-02`）可直接跳至该项。
 - `_codebase/generated/` 在每次调用 `spec_codebase_map` 时都会完整重建，而不是基于 git 做新鲜度判断——扫描基于正则表达式、不涉及 LLM，因此重新运行只需几百毫秒、0 token，且只有内容真正发生变化时才会写文件（不会在空跑时使助手的提示缓存失效）。有无 git 均可正常工作；没有 git 时会回退为直接遍历文件系统（此时不会遵循 `.gitignore`，可用 `.mapignore` 补充）。
 - **Token 效率**：为每个 TODO 项开启新会话（长上下文会降低准确性并增加成本），调用 `spec_search` 时带上 `query` 而不是导出整个 wiki，并保持 `_codebase/` 条目简洁、以表格为主，让项目规模增长后搜索和查阅成本仍然低廉。

@@ -43,7 +43,8 @@ flowchart TD
     Gate -- 수정 요청 --> PlanWrite
     Gate -- 승인 (개별 검토 또는<br/>일괄 사전 승인) --> Impl["Step 5 구현<br/>(계획 이탈 시 '구현 중 변경' 태그로 기록)"]
     Impl --> Verify["Step 6 검증<br/>(lint·빌드·테스트 + 필요시 일회성 스크립트)"]
-    Verify --> SummaryWrite["Step 7 summary.md 항목 섹션 추가"]
+    Verify --> CrossReview["Step 6A 교차 검토<br/>(spec-verifier · spec_baseline 기준점)"]
+    CrossReview --> SummaryWrite["Step 7 summary.md 항목 섹션 추가"]
     SummaryWrite --> More{"남은 TODO가<br/>있는가?"}
     More -- 있음 --> PickTodo
   end
@@ -78,8 +79,9 @@ flowchart TD
 
 | 도구 | 역할 |
 |------|------|
-| `get_rules` | 규칙 문서 로드 (`spec-development-rules`(기본)·`codebase-wiki-authoring`·`codebase-wiki`) |
-| `spec_codebase_map` | `_codebase/generated/` 를 정규식 기반으로 재생성 (LLM 미사용, 0토큰) |
+| `get_rules` | 규칙·절차서·템플릿 로드 (`spec-development-rules`(기본)·`spec-implementation-rules`·`codebase-wiki-authoring`·`codebase-wiki`·`change-rationale`·템플릿 4종). `section` 으로 한 절만 |
+| `spec_codebase_map` | `_codebase/generated/` 를 정규식 기반으로 재생성 (LLM 미사용, 0토큰). 조회 모드 `survey`(모듈 맵 작성 전 정찰)·`where`(정의 줄 범위 조회) |
+| `spec_baseline` | 교차 검토 기준점(작업트리 스냅샷) 생성·diff·삭제 |
 | `spec_status` | feature 진행률 · 승인 게이트 조회 |
 | `spec_handoff` | 세션 간 인계 요약 추출 (summary.md 마지막 항목 + 진행 중 계획 포함) |
 | `spec_archive` | 완료된 feature 폴더 보관 |
@@ -90,6 +92,9 @@ flowchart TD
 - [rules/spec-development-rules.md](../rules/spec-development-rules.md)
 - [rules/codebase-wiki-authoring.md](../rules/codebase-wiki-authoring.md)
 - [rules/codebase-wiki.md](../rules/codebase-wiki.md)
+- [rules/change-rationale.md](../rules/change-rationale.md)
+- [skills/spec-work/references/spec-implementation-rules.md](../skills/spec-work/references/spec-implementation-rules.md) (R5~R9)
 - [skills/spec-init/SKILL.md](../skills/spec-init/SKILL.md)
 - [skills/spec-todo/SKILL.md](../skills/spec-todo/SKILL.md)
 - [skills/spec-work/SKILL.md](../skills/spec-work/SKILL.md)
+- [agents/](../agents/) (`spec-scaffolder` · `spec-implementer` · `spec-verifier`)

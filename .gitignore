@@ -8,6 +8,9 @@ mcp-server/index.d.ts.map
 mcp-server/codebase-map.js
 mcp-server/codebase-map.d.ts
 mcp-server/codebase-map.d.ts.map
+mcp-server/spec-baseline.js
+mcp-server/spec-baseline.d.ts
+mcp-server/spec-baseline.d.ts.map
 mcp-server/*.js.map
 analysis-comparison.md
 test

@@ -227,7 +227,7 @@ MCP 설정을 추가한 후 **AI 에이전트를 재시작**하세요 (IDE 창 �
 get_rules
 ```
 
-서버가 연결되면 AI가 여덟 가지 도구(`spec_init`, `spec_todo`, `spec_work`, `get_rules`, `spec_status`, `spec_handoff`, `spec_archive`, `spec_search`)를 나열하거나 개발 규칙 문서를 반환합니다.
+서버가 연결되면 AI가 열 가지 도구(`spec_init`, `spec_todo`, `spec_work`, `get_rules`, `spec_status`, `spec_handoff`, `spec_archive`, `spec_search`, `spec_codebase_map`, `spec_baseline`)를 나열하거나 개발 규칙 문서를 반환합니다.
 
 #### 4. 스킬 사용법
 
@@ -260,12 +260,13 @@ spec_work로 T-01 진행해줘
 | `spec_init` | 새 기능 스펙 프로젝트 초기화 | `spec_init으로 dashboard 초기화해줘` |
 | `spec_todo` | 기획서 분석·요구사항 인터뷰 수행, 여러 모듈에 걸친 변경이면 `todo.md` 생성 전에 `architecture.md` 설계 | `spec_todo로 요구사항 분석해줘` |
 | `spec_work` | 실행 모드 선택 → todo 항목 계획 수립 → 승인 → 구현 → 검증 | `spec_work로 T-01 진행해줘` |
-| `get_rules` | `name` 인자로 지정한 규칙 문서 반환 — `spec-development-rules`(기본값)·`codebase-wiki-authoring`·`codebase-wiki` 중 하나 | `개발 규칙 보여줘` |
+| `get_rules` | `name` 으로 규칙·절차서·템플릿 문서 반환 — `spec-development-rules`(기본값)·`spec-implementation-rules`(R5~R9)·`codebase-wiki-authoring`·`codebase-wiki`·`change-rationale`·템플릿 4종. `section` 을 주면 한 절만 반환 | `개발 규칙 보여줘` |
 | `spec_status` | 전체 feature의 todo 진행 현황 및 승인 대기 항목 표시 | `현재 스펙 현황 알려줘` |
 | `spec_handoff` | 다른 개발자나 새 세션이 바로 이어받을 수 있는 인계 문서 생성 | `dashboard 인계 문서 만들어줘` |
 | `spec_archive` | 완료된 feature를 `projects/`에서 `archive/`로 이동 | `dashboard 아카이브해줘` |
 | `spec_search` | `_codebase/`(`generated/` 인덱스 포함)에서 코드 위치·심볼을 반환. `query` 지정 시 해당 섹션만 필터링, 생략 시 `index.md` + 헤딩 목차 반환 | `코드베이스에서 OrderService 검색해줘` |
 | `spec_codebase_map` | 소스에서 `_codebase/generated/`를 재생성 (정규식 기반, LLM 미사용, 0토큰) — 파일 목록·심볼·모듈 의존 관계·디렉토리 구조 | `코드베이스 인덱스 다시 만들어줘` |
+| `spec_baseline` | 작업트리(untracked 포함)를 교차 검토 기준점으로 스냅샷하고, 그 이후 변경을 diff 하거나 기준점을 삭제 — `spec_work` 교차 검토가 사용 | `T-01 검토 기준점 만들어줘` |
 
 **도구별 역할과 기대 효과**
 
@@ -294,7 +295,10 @@ AI가 개발 프로토콜을 확인해야 할 때 호출합니다. 기본값인 
 `_codebase/`를 직접 열지 않고도 파일 위치나 심볼을 빠르게 조회할 때 사용합니다. `query` 키워드를 지정하면 해당 내용이 포함된 섹션만 반환합니다. `query` 없이 호출하면 `index.md`와 나머지 위키 파일의 헤딩 목차만 반환하므로(전체 덤프가 아님), 무엇이 있는지 먼저 파악한 뒤 상세는 query로 조회할 수 있습니다.
 
 **`spec_codebase_map`**  
-위키에서 기계적으로 도출되는 절반인 `_codebase/generated/`(파일 목록, 내보낸 심볼, 모듈 의존 관계 그래프, 디렉토리 구조)를 재생성합니다. 정규식 기반이라 LLM이 관여하지 않으므로 호출 비용이 사실상 0에 가깝고, 신선도 판정 없이 위키를 읽기 직전마다 재호출됩니다. 위키의 나머지 절반(모듈 맵, 모듈 고유 패턴, 컨벤션, 주의사항)은 판단이 필요한 영역으로 에이전트가 작성하며, 이 도구가 만들지 않습니다.
+위키에서 기계적으로 도출되는 절반인 `_codebase/generated/`(파일 목록, 내보낸 심볼, 모듈 의존 관계 그래프, 디렉토리 구조)를 재생성합니다. 정규식 기반이라 LLM이 관여하지 않으므로 호출 비용이 사실상 0에 가깝고, 신선도 판정 없이 위키를 읽기 직전마다 재호출됩니다. 위키의 나머지 절반(모듈 맵, 모듈 고유 패턴, 컨벤션, 주의사항)은 판단이 필요한 영역으로 에이전트가 작성하며, 이 도구가 만들지 않습니다. 전체 재생성 외에 파일을 쓰지 않는 조회 모드가 셋 있습니다. `survey`(디렉터리별 소스 수와 서드파티·빌드 산출물 후보, `index.md` 없이도 가능), `where`(이름·API 경로 목록의 정의 줄 범위와 참조 위치), `module`/`unmapped` 진단입니다.
+
+**`spec_baseline`**  
+`spec_work` 교차 검토가 사용합니다. `create`는 tracked·untracked 파일을 모두 담은 작업트리 스냅샷을 index·작업트리를 건드리지 않고 `refs/spec-baseline/<feature>/<label>` 에 고정하고, `diff`는 그 이후 변경(spec 폴더 제외)을 목록 또는 내용으로 보여주며, `drop`은 삭제합니다. 스냅샷은 파일 내용을 git 객체로 남기므로 비밀 파일로 보이는 새 파일(`.env`·`*.pem` 등)이나 5MB 초과 파일이 있으면 만들지 않고 멈춥니다(exit 4).
 
 #### 6. 워크플로우
 
@@ -343,7 +347,6 @@ AI가 개발 프로토콜을 확인해야 할 때 호출합니다. 기본값인 
 ai-spec
 ├─ _codebase/                      # 프로젝트 공용 코드베이스 위키 (전체 기능 공유)
 │   ├─ index.md                    # 모듈 맵 (사람/에이전트 승인), 프로젝트 개요, 주요 흐름
-│   ├─ last-synced.md              # 변경 근거 역추적 색인: 판단 문서 → 트리거 (spec-work <feature>/T-NN, …)
 │   ├─ modules/
 │   │   └─ <domain>.md             # 도메인별: 역할 + 모듈 고유 패턴 (판단 기반 작성)
 │   ├─ conventions.md              # 공통 컨벤션, 네이밍 규칙, 아키텍처 패턴
@@ -369,6 +372,8 @@ ai-spec
             └─ T-NN-plan.md        # 작업별 설계 의도, 구현 방법, 승인 상태 (E2E 작업: T-NNE-plan.md)
 ```
 
+**에이전트**: 플러그인은 `agents/` 에 에이전트 정의 셋도 함께 제공합니다. `spec-scaffolder`(승인된 모듈 맵으로 위키를 백그라운드에서 작성), `spec-implementer`(todo 항목 하나의 plan·구현·검증·기록), `spec-verifier`(분리된 컨텍스트의 교차 검토, 코드를 고치지 않음)입니다. `spec_work`는 위임할지 현재 세션에서 진행할지 묻습니다. MCP 만 설치하면 에이전트를 쓸 수 없어 현재 세션이 직접 수행하며, 승인 게이트는 같습니다.
+
 **`_codebase/` 역할**: 두 종류의 파일로 나뉩니다. `generated/**`는 `spec_codebase_map`을 호출할 때마다 처음부터 다시 만들어지므로(정규식 기반, LLM 미사용, 사실상 무료) 절대 손으로 고치지 않습니다 — 틀린 내용이 있으면 그 파일이 아니라 모듈 맵을 고칩니다. 나머지는 전부 판단이 필요한 영역이라 에이전트가(`gotchas.md`는 사람이) 작성하며, 근거가 되는 판단이 바뀔 때만 변경됩니다. 이 구분 덕분에 파일·심볼·의존성 데이터는 토큰 비용 없이 항상 최신이고, 도출하기 어려운 지식(모듈 경계를 그렇게 정한 이유, 따르는 패턴)은 세션을 넘어 지속됩니다.
 
 **커스텀 템플릿**: `ai-spec/templates/requirement.md` 또는 `ai-spec/templates/todo.md`를 추가하면 기본 내장 형식 대신 직접 정의한 템플릿을 사용할 수 있습니다.
@@ -383,7 +388,7 @@ ai-spec
 #### 8. 참고 사항
 
 - `ai-spec/_codebase/`는 지속적인 코드베이스 지식 베이스 역할을 합니다. `spec_init`으로 한 번 구축해두면, 이후 모든 기능과 작업에서 워크스페이스 재탐색 없이 참조할 수 있어 프로젝트가 성장할수록 토큰 절약 효과가 커집니다.
-- `_codebase/`는 모든 feature가 공유하는 파일입니다. 여러 개발자가 같은 모듈을 동시에 작업하면 `generated/**`에서 git merge 충돌이 날 수 있습니다 — 이 파일들은 손으로 병합하지 말고, 머지가 끝난 뒤 `spec_codebase_map`을 다시 호출해 머지된 코드에서 재생성하세요(소스의 순수 함수이므로 재생성한 결과만이 정답입니다). `index.md`/`modules/**`/`conventions.md`/`gotchas.md`/`last-synced.md`는 판단 기반 문서라 정상적으로 병합됩니다.
+- `_codebase/`는 모든 feature가 공유하는 파일입니다. 여러 개발자가 같은 모듈을 동시에 작업하면 `generated/**`에서 git merge 충돌이 날 수 있습니다 — 이 파일들은 손으로 병합하지 말고, 머지가 끝난 뒤 `spec_codebase_map`을 다시 호출해 머지된 코드에서 재생성하세요(소스의 순수 함수이므로 재생성한 결과만이 정답입니다). `index.md`/`modules/**`/`conventions.md`/`gotchas.md`는 판단 기반 문서라 정상적으로 병합됩니다.
 - 컨텍스트가 너무 길어지면 AI 정확도가 저하될 수 있습니다. 각 TODO 항목마다 새 세션을 시작하는 것을 권장합니다. 작업 번호를 직접 전달하면 (예: `spec_work T-02`) 해당 항목으로 바로 이동합니다.
 - `_codebase/generated/`는 git 기준 신선도 판정 없이 `spec_codebase_map`을 호출할 때마다 전체를 다시 만듭니다 — 정규식 스캔이라 LLM이 관여하지 않으므로 재실행 비용이 수백 밀리초·0토큰이며, 내용이 실제로 바뀐 경우에만 파일을 씁니다(변경이 없으면 어시스턴트의 프롬프트 캐시를 깨지 않습니다). git 유무와 무관하게 동작하며, git이 없으면 파일시스템을 직접 순회하는 방식으로 폴백합니다(이때 `.gitignore`가 반영되지 않으므로 `.mapignore`로 보완하세요).
 - **토큰 효율**: TODO 항목마다 새 세션을 시작하고(긴 컨텍스트는 정확도를 떨어뜨리고 비용을 늘림), 위키 전체를 덤프하는 대신 `query`를 지정해 `spec_search`를 호출하며, `_codebase/` 항목을 간결하고 표 중심으로 유지해 프로젝트가 커져도 탐색·검색 비용이 낮게 유지되도록 하세요.

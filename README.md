@@ -227,7 +227,7 @@ Or call `get_rules` directly:
 get_rules
 ```
 
-If the server is connected, the AI will list the eight tools (`spec_init`, `spec_todo`, `spec_work`, `get_rules`, `spec_status`, `spec_handoff`, `spec_archive`, `spec_search`) or return the development rules document.
+If the server is connected, the AI will list the ten tools (`spec_init`, `spec_todo`, `spec_work`, `get_rules`, `spec_status`, `spec_handoff`, `spec_archive`, `spec_search`, `spec_codebase_map`, `spec_baseline`) or return the development rules document.
 
 #### 4. How to Use Skills
 
@@ -260,12 +260,13 @@ Work on T-01 with spec_work
 | `spec_init` | Initialize a new feature spec project | `Initialize dashboard with spec_init` |
 | `spec_todo` | Analyze planning docs, run the requirement interview, and (if the change spans multiple modules) design `architecture.md` before generating `todo.md` | `Analyze requirements with spec_todo` |
 | `spec_work` | Pick an execution mode, write a plan for a todo item → approve → implement → verify | `Work on T-01 with spec_work` |
-| `get_rules` | Return one of the three rule documents — `spec-development-rules` (default), `codebase-wiki-authoring`, or `codebase-wiki` — selected via the `name` argument | `Show me the development rules` |
+| `get_rules` | Return a rule, procedure, or template document selected via `name` — `spec-development-rules` (default), `spec-implementation-rules` (R5–R9), `codebase-wiki-authoring`, `codebase-wiki`, `change-rationale`, and the four document templates. `section` returns just one section | `Show me the development rules` |
 | `spec_status` | Show todo progress and pending approvals across all features | `Show current spec status` |
 | `spec_handoff` | Generate a handoff document so another developer or session can resume immediately | `Create handoff doc for dashboard` |
 | `spec_archive` | Move a completed feature from `projects/` to `archive/` | `Archive the dashboard feature` |
 | `spec_search` | Return code locations and symbols from `_codebase/` (including the `generated/` index); with `query` returns only matching sections, without `query` returns `index.md` + a heading TOC | `Search for OrderService in codebase` |
 | `spec_codebase_map` | Regenerate `_codebase/generated/` from source (regex-based, no LLM, 0 tokens) — file list, exported symbols, module dependency graph, directory tree | `Rebuild the codebase index` |
+| `spec_baseline` | Snapshot the working tree (incl. untracked files) as a review baseline, diff against it, or drop it — used by `spec_work`'s cross-review | `Take a review baseline for T-01` |
 
 **Tool roles and expected effects**
 
@@ -294,7 +295,10 @@ Call once a feature is fully complete. Moves the feature folder to `ai-spec/arch
 Use when you need to look up file locations or symbols cached in `_codebase/` without opening the files manually. Pass a `query` keyword to return only the matching sections — this is the token-efficient way to use it. Calling it without a `query` returns only `index.md` plus a heading table of contents for the other wiki files (not the full dump), so you can see what exists and then query for details.
 
 **`spec_codebase_map`**  
-Rebuilds `_codebase/generated/` — the mechanically-derived half of the wiki (file lists, exported symbols, module dependency graph, directory tree). It's regex-based with no LLM involved, so it's essentially free to call and is re-run before every read of the wiki rather than freshness-checked. The other half of the wiki (module map, module-specific patterns, conventions, gotchas) is judgment-based and written by the agent, never by this tool.
+Rebuilds `_codebase/generated/` — the mechanically-derived half of the wiki (file lists, exported symbols, module dependency graph, directory tree). It's regex-based with no LLM involved, so it's essentially free to call and is re-run before every read of the wiki rather than freshness-checked. The other half of the wiki (module map, module-specific patterns, conventions, gotchas) is judgment-based and written by the agent, never by this tool. Besides the full rebuild it has three read-only modes: `survey` (directory-level source counts and third-party/build-output candidates, usable before `index.md` exists), `where` (definition line ranges and references for a list of names/API routes), and `module`/`unmapped` diagnostics.
+
+**`spec_baseline`**  
+Used by `spec_work`'s cross-review. `create` snapshots the working tree — tracked and untracked files — into a commit pinned at `refs/spec-baseline/<feature>/<label>` without touching your index or working tree; `diff` lists or shows what changed since that snapshot (the spec folder is excluded); `drop` removes it. It refuses to snapshot new files that look like secrets (`.env`, `*.pem`, …) or exceed 5MB (exit 4), because a snapshot stores file contents as git objects.
 
 #### 6. Workflow
 
@@ -343,7 +347,6 @@ Rebuilds `_codebase/generated/` — the mechanically-derived half of the wiki (f
 ai-spec
 ├─ _codebase/                      # project-wide codebase wiki (shared across all features)
 │   ├─ index.md                    # module map (human/agent-approved), project overview, key flows
-│   ├─ last-synced.md              # change-tracing index: judgment doc → trigger (spec-work <feature>/T-NN, …)
 │   ├─ modules/
 │   │   └─ <domain>.md             # per-domain: role + module-specific patterns (judgment-authored)
 │   ├─ conventions.md              # shared conventions, naming rules, architecture patterns
@@ -369,6 +372,8 @@ ai-spec
             └─ T-NN-plan.md        # per-task design intent, implementation approach, approval status (E2E tasks: T-NNE-plan.md)
 ```
 
+**Agents**: the plugin also ships three agent definitions in `agents/` — `spec-scaffolder` (builds the wiki from an approved module map, in the background), `spec-implementer` (plan, implement, verify and record one todo item) and `spec-verifier` (cross-review in a separate context, never edits code). `spec_work` asks whether to delegate to them or run in the current session. Without the plugin (MCP-only install) the agents are unavailable and the current session does the work; the approval gates are identical.
+
 **`_codebase/` role**: split into two kinds of files. `generated/**` is rebuilt from scratch on every `spec_codebase_map` call (regex-based, no LLM, effectively free) and should never be hand-edited — anything wrong there is fixed by correcting the module map, not the file. Everything else is judgment-authored by the agent (or, for `gotchas.md`, a human) and only changes when the underlying judgment changes. This split means file/symbol/dependency data is always current without token cost, while the harder-to-derive knowledge (why a module is bounded the way it is, what pattern it follows) persists across sessions.
 
 **Custom templates**: Place `ai-spec/templates/requirement.md` or `ai-spec/templates/todo.md` to use your own template format instead of the built-in defaults.
@@ -383,7 +388,7 @@ ai-spec
 #### 8. Notes
 
 - `ai-spec/_codebase/` serves as the persistent codebase knowledge base. Once populated by `spec_init`, subsequent features and tasks reference it instead of re-scanning the workspace — significantly reducing token usage as the project grows.
-- `_codebase/` is shared across all features. If multiple developers work on the same module at the same time, git merge conflicts can happen on `generated/**` — don't hand-merge those, just re-run `spec_codebase_map` after the merge and let it regenerate from the merged code (it's a pure function of source, so a merged result is the only correct one). `index.md`/`modules/**`/`conventions.md`/`gotchas.md`/`last-synced.md` are judgment-authored and merge normally.
+- `_codebase/` is shared across all features. If multiple developers work on the same module at the same time, git merge conflicts can happen on `generated/**` — don't hand-merge those, just re-run `spec_codebase_map` after the merge and let it regenerate from the merged code (it's a pure function of source, so a merged result is the only correct one). `index.md`/`modules/**`/`conventions.md`/`gotchas.md` are judgment-authored and merge normally.
 - When context grows too long, AI accuracy can degrade. It is recommended to start a new session for each TODO item. Pass the task number directly (e.g. `spec_work T-02`) to jump straight to that item.
 - `_codebase/generated/` is fully rebuilt on every `spec_codebase_map` call rather than freshness-checked against git — the scan is regex-based with no LLM involved, so re-running it costs a few hundred milliseconds and 0 tokens, and it writes a file only when the content actually changed (so it won't invalidate an assistant's prompt cache on a no-op run). This works the same with or without git; without git it falls back to walking the filesystem directly (`.gitignore` is then not honored, so use `.mapignore` to compensate).
 - **Token efficiency**: start a new session per TODO item (long context degrades accuracy and inflates cost), call `spec_search` with a `query` rather than dumping the whole wiki, and keep `_codebase/` entries concise and table-centric so search and discovery stay cheap as the project grows.

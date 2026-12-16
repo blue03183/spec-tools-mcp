@@ -7,11 +7,23 @@ import fs from "fs-extra";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import { runCodebaseMap } from "./codebase-map.js";
+import { runSpecBaseline } from "./spec-baseline.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const KIT_ROOT = path.resolve(__dirname, "..");
 const SKILLS_DIR = path.join(KIT_ROOT, "skills");
-const RULES_DIR = path.join(KIT_ROOT, "rules");
+// get_rules 가 반환할 수 있는 문서. 절차서와 템플릿은 해당 스킬의 references/ 에 둔다.
+const RULE_FILES: Record<string, string> = {
+  "spec-development-rules": "rules/spec-development-rules.md",
+  "codebase-wiki-authoring": "rules/codebase-wiki-authoring.md",
+  "codebase-wiki": "rules/codebase-wiki.md",
+  "change-rationale": "rules/change-rationale.md",
+  "spec-implementation-rules": "skills/spec-work/references/spec-implementation-rules.md",
+  "plan-template": "skills/spec-work/references/plan-template.md",
+  "summary-template": "skills/spec-work/references/summary-template.md",
+  "requirement-template": "skills/spec-init/references/requirement-template.md",
+  "architecture-template": "skills/spec-todo/references/architecture-template.md",
+};
 const SPEC_ROOT_DIR: string = process.env.SPEC_ROOT_DIR ?? "ai-spec";
 const PKG_VERSION: string = fs.readJsonSync(path.join(KIT_ROOT, "package.json")).version;
 
@@ -31,18 +43,58 @@ function buildPrefix(label: string): string {
   return `> **[SPEC_ROOT_DIR]** 스펙 파일 루트 경로: \`${SPEC_ROOT_DIR}\`\n> ${label} 내 \`ai-spec/\` 경로가 나오면 이 값으로 대체하여 사용하세요.\n\n`;
 }
 
-async function readSkillText(skillName: string): Promise<string> {
+// 마크다운에서 `A > B` 형태로 지정한 절을 추출한다. 코드 펜스 안의 `#` 은 헤딩으로 보지 않는다.
+// 절은 그 헤딩부터 같은 수준 이상의 다음 헤딩 전까지이고, 하위 절을 포함한다.
+// 헤딩 텍스트가 `section` 과 같은 절을 우선하고, 없으면 `section` 으로 시작하는 절을 쓴다.
+// 같은 이름이 여러 곳이면 모두 이어서 반환한다. 찾지 못하면 null.
+function extractSection(content: string, section: string): string | null {
+  const lines = content.split("\n");
+  const headings: { line: number; level: number; text: string }[] = [];
+  let fenced = false;
+  lines.forEach((l, i) => {
+    if (/^\s*```/.test(l)) { fenced = !fenced; return; }
+    const m = !fenced && l.match(/^(#{1,6})\s+(.+?)\s*$/);
+    if (m) headings.push({ line: i, level: m[1].length, text: m[2] });
+  });
+  const endOf = (idx: number): number => {
+    const h = headings[idx];
+    for (let k = idx + 1; k < headings.length; k++) if (headings[k].level <= h.level) return headings[k].line;
+    return lines.length;
+  };
+  const parts = section.split(">").map((x) => x.trim()).filter(Boolean);
+  let scope = headings.map((_, i) => i);
+  for (let n = 0; n < parts.length; n++) {
+    const exact = scope.filter((i) => headings[i].text === parts[n]);
+    const hit = exact.length ? exact : scope.filter((i) => headings[i].text.startsWith(parts[n]));
+    if (!hit.length) return null;
+    if (n === parts.length - 1) {
+      return hit.map((i) => lines.slice(headings[i].line, endOf(i)).join("\n").trimEnd()).join("\n\n");
+    }
+    // 다음 단계는 찾은 절의 하위 헤딩에서만 찾는다.
+    scope = hit.flatMap((i) => headings.map((_, k) => k).filter((k) => k > i && headings[k].line < endOf(i)));
+  }
+  return null;
+}
+
+async function readSkillText(skillName: string, section?: string): Promise<string> {
   const skillPath = path.join(SKILLS_DIR, skillName, "SKILL.md");
   const raw = await cachedRead(skillPath);
   const content = SPEC_ROOT_DIR !== "ai-spec"
     ? raw.replaceAll("ai-spec/", `${SPEC_ROOT_DIR}/`)
     : raw;
+  if (section) {
+    const found = extractSection(content, section);
+    return buildPrefix("SKILL.md") + (found ?? `❌ \`${section}\` 절을 찾지 못했습니다. section 을 생략하면 전체를 반환합니다.`);
+  }
   return buildPrefix("SKILL.md") + content;
 }
 
-async function readSkill(skillName: string) {
-  return { content: [{ type: "text" as const, text: await readSkillText(skillName) }] };
+async function readSkill(skillName: string, section?: string) {
+  return { content: [{ type: "text" as const, text: await readSkillText(skillName, section) }] };
 }
+
+const SECTION_PARAM = z.string().optional()
+  .describe("전체 대신 이 절만 반환한다. `A > B` 는 A 안의 B 절. 하위 절을 포함한다. 에이전트가 필요한 절만 읽을 때 쓴다.");
 
 // ── 파일시스템 헬퍼 ──────────────────────────────────────────────────────────
 
@@ -219,8 +271,9 @@ export function createServer() {
     "Spec-Driven Development를 위한 프로젝트 초기화. ai-spec/projects/<feature> 폴더 구조와 requirement.md 를 생성한다.",
     {
       feature: z.string().optional().describe("feature 폴더명 (예: dashboard). 생략 시 AI가 인터뷰한다."),
+      section: SECTION_PARAM,
     },
-    async () => readSkill("spec-init")
+    async ({ section }) => readSkill("spec-init", section)
   );
 
   server.tool(
@@ -228,8 +281,9 @@ export function createServer() {
     "docs/ 기획서를 분석하여 requirement.md 를 작성·보완하고 todo.md 를 생성한다.",
     {
       feature: z.string().optional().describe("feature 폴더명 (예: dashboard). 생략 시 AI가 목록을 확인한다."),
+      section: SECTION_PARAM,
     },
-    async () => readSkill("spec-todo")
+    async ({ section }) => readSkill("spec-todo", section)
   );
 
   server.tool(
@@ -239,8 +293,11 @@ export function createServer() {
       feature: z.string().optional().describe("feature 폴더명 (예: dashboard). 생략 시 AI가 목록을 확인한다."),
       todo: z.string().optional().describe("진행할 todo 번호 (예: T-01). 생략 시 첫 번째 미완료 항목을 선택한다."),
       skill_loaded: z.boolean().optional().describe("이 세션에서 spec-work 스킬을 이미 받아 컨텍스트에 있으면 true. true 면 스킬 본문을 생략하고 승인 게이트 판정만 반환하여 토큰을 절약한다."),
+      section: SECTION_PARAM,
     },
-    async ({ feature, todo, skill_loaded = false }) => {
+    async ({ feature, todo, skill_loaded = false, section }) => {
+      // section 을 주면 게이트 판정 없이 그 절만 반환한다. 에이전트가 필요한 절을 읽는 경로다.
+      if (section) return readSkill("spec-work", section);
       // skill_loaded=true 면 이미 컨텍스트에 있는 스킬을 다시 싣지 않고 짧은 포인터만 반환한다.
       // (get_rules 의 세션당 1회 규칙과 동일한 의도 — 승인 게이트 확인은 매번 필요하므로 본문만 생략)
       const body = skill_loaded
@@ -317,35 +374,60 @@ export function createServer() {
 
   server.tool(
     "get_rules",
-    "Spec Development Rules 문서를 반환합니다. name 으로 spec-development-rules(기본값)·codebase-wiki-authoring·codebase-wiki 세 문서 중 하나를 지정합니다. 위키를 갱신해야 하는 시점에만 codebase-wiki-authoring 을, 위키를 읽기만 할 때는 codebase-wiki 를 불러오세요.",
+    "Spec Development Rules 문서를 반환합니다. name 으로 문서를 고릅니다. spec-development-rules(기본값, R1~R4·포맷 계약·공통 규칙), spec-implementation-rules(R5~R9, spec-work 가 쓴다), codebase-wiki-authoring(위키를 갱신할 때), codebase-wiki(위키를 읽을 때), change-rationale(기존 코드를 지우거나 단순화하기 전 근거 확인), 템플릿 plan-template·summary-template·requirement-template·architecture-template. section 을 주면 그 절만 반환합니다.",
     {
-      name: z.enum(["spec-development-rules", "codebase-wiki-authoring", "codebase-wiki"])
+      name: z.enum(Object.keys(RULE_FILES) as [string, ...string[]])
         .optional()
-        .describe("반환할 규칙 문서. 생략 시 spec-development-rules."),
+        .describe("반환할 문서. 생략 시 spec-development-rules."),
+      section: SECTION_PARAM,
     },
-    async ({ name = "spec-development-rules" }) => {
-      const rulesPath = path.join(RULES_DIR, `${name}.md`);
-      const raw = await cachedRead(rulesPath);
+    async ({ name = "spec-development-rules", section }) => {
+      const raw = await cachedRead(path.join(KIT_ROOT, RULE_FILES[name]));
       const content = SPEC_ROOT_DIR !== "ai-spec"
         ? raw.replaceAll("ai-spec/", `${SPEC_ROOT_DIR}/`)
         : raw;
+      if (section) {
+        const found = extractSection(content, section);
+        return { content: [{ type: "text" as const, text: buildPrefix("규칙") + (found ?? `❌ \`${section}\` 절을 찾지 못했습니다. section 을 생략하면 전체를 반환합니다.`) }] };
+      }
       return { content: [{ type: "text" as const, text: buildPrefix("규칙") + content }] };
     }
   );
 
   server.tool(
-    "spec_codebase_map",
-    "ai-spec/_codebase/generated/ 를 코드에서 정규식으로 재생성한다 (LLM 미사용, 0토큰). index.md 의 모듈 맵을 입력으로 파일 목록·심볼·모듈 의존 관계·디렉토리 구조를 만든다. module 지정 시 그 모듈만 진단(파일 미기록), unmapped 지정 시 미분류 파일 전체 목록을 반환한다.",
+    "spec_baseline",
+    "spec-work 교차 검토의 기준점(작업트리 스냅샷)을 만들고, 그 이후의 변경을 보여주고, 지운다. create 는 커밋 ID 를 반환하고, diff 는 기준점 이후 변경(untracked 포함, spec 폴더 제외)을 반환하고, drop 은 기준점 ref 를 삭제한다. 실패하면 첫 줄에 `exit N` 을 붙인다(3 이미 있음 · 4 스냅샷에 담으면 안 되는 새 파일).",
     {
+      action: z.enum(["create", "diff", "drop"]).describe("수행할 동작."),
+      feature: z.string().optional().describe("feature 폴더명. create·drop 에 필요."),
+      label: z.string().optional().describe("기준점 이름. todo별 모드는 `T-03/base`·`T-03/r1`, 일괄 모드는 `batch/base`. drop 은 생략하면 feature 전체."),
+      commit: z.string().optional().describe("diff 의 비교 기준 커밋 ID (create 가 반환한 값)."),
+      nameOnly: z.boolean().optional().describe("diff 에서 파일 목록만 반환한다."),
+      paths: z.array(z.string()).optional().describe("diff 를 이 경로로 좁힌다. 생략하면 spec 폴더를 뺀 전체."),
+    },
+    async ({ action, feature, label, commit, nameOnly, paths }) => {
+      const r = runSpecBaseline({ action, feature, label, commit, nameOnly, paths, specRootDir: SPEC_ROOT_DIR });
+      const text = r.code === 0 ? (r.text.trim() || "(변경 없음)") : `exit ${r.code}\n${r.text}`;
+      return { content: [{ type: "text" as const, text }], isError: r.code !== 0 };
+    }
+  );
+
+  server.tool(
+    "spec_codebase_map",
+    "ai-spec/_codebase/generated/ 를 코드에서 정규식으로 재생성한다 (LLM 미사용, 0토큰). index.md 의 모듈 맵을 입력으로 파일 목록·심볼·모듈 의존 관계·디렉토리 구조를 만든다. 조회·진단 모드는 파일을 쓰지 않는다. survey 는 모듈 맵을 만들기 전 정찰(index.md 불필요), where 는 이름·API 경로로 정의 줄 범위를 찾는 조회, module 은 한 모듈 진단, unmapped 는 미분류 파일 전체 목록이다. 모드는 하나만 줄 수 있다.",
+    {
+      survey: z.boolean().optional().describe("모듈 맵 확정 전 정찰. 디렉터리별 소스 파일 수와 서드파티·빌드 산출물 후보를 낸다 (index.md 불필요, 파일 미기록)"),
+      depth: z.number().int().min(1).optional().describe("survey 의 디렉터리 롤업 깊이 (기본 3)"),
+      where: z.array(z.string()).optional().describe("조회어 목록(함수·메서드·클래스 이름, `소속.이름`, API 경로, 큐 이름, 화면 상태, 파일 경로). 정의 줄 범위·참조 위치·판단 문서를 반환 (파일 미기록)"),
       module: z.string().optional().describe("진단할 모듈명 하나만 지정 (파일을 쓰지 않고 결과만 반환)"),
       unmapped: z.boolean().optional().describe("미분류 파일 전체 목록을 반환 (파일을 쓰지 않는 진단 모드)"),
       json: z.boolean().optional().describe("결과를 JSON 문자열로 반환"),
       dryRun: z.boolean().optional().describe("파일을 쓰지 않고 결과만 미리 본다"),
       noGit: z.boolean().optional().describe("git 대신 파일시스템 직접 순회 사용 (git 저장소가 아닐 때)"),
     },
-    async ({ module, unmapped, json, dryRun, noGit }) => {
-      const result = runCodebaseMap({ module, unmapped, json, dryRun, noGit });
-      return { content: [{ type: "text" as const, text: result.text }] };
+    async ({ survey, depth, where, module, unmapped, json, dryRun, noGit }) => {
+      const result = runCodebaseMap({ survey, depth, where, module, unmapped, json, dryRun, noGit });
+      return { content: [{ type: "text" as const, text: result.text }], isError: !result.ok };
     }
   );
 
